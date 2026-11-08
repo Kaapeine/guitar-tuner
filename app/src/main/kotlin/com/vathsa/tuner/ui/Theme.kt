@@ -59,8 +59,8 @@ private val Type = Typography().let { t ->
     )
 }
 
-/** Within this many cents: fully green. */
-const val TUNE_GREEN_CENTS = 3.0
+/** Within this many cents: fully green, and the arc locks green. */
+const val TUNE_GREEN_CENTS = 5.0
 /** This far off or more: fully red. */
 const val TUNE_RED_CENTS = 30.0
 

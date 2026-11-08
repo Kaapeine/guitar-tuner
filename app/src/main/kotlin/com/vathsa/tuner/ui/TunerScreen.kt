@@ -67,9 +67,9 @@ import kotlin.math.roundToInt
 private val BUTTON_WIDTH = 210.dp
 private val MENU_WIDTH = 300.dp
 
-/** Enter "in tune" within ±3 ¢, leave only past ±5 ¢ so it doesn't flicker. */
-private const val LOCK_ENTER_CENTS = 3.0
-private const val LOCK_EXIT_CENTS = 5.0
+/** Enter "in tune" within ±5 ¢, leave only past ±7 ¢ so it doesn't flicker. */
+private const val LOCK_ENTER_CENTS = TUNE_GREEN_CENTS
+private const val LOCK_EXIT_CENTS = 7.0
 /** How long you must hold in tune before it locks (pulse + haptic). */
 private const val LOCK_HOLD_MS = 500L
 
