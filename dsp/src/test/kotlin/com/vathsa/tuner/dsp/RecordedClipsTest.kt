@@ -71,3 +71,36 @@ class RecordedClipsTest {
         assertTrue(wrong.isEmpty(), "after the pluck, ${wrong.size}/${after.size} frames left B3: ${wrong.groupingBy { it.note }.eachCount()}")
     }
 }
+
+/**
+ * Quiet-guitar versions of the real clips (e.g. an unplugged electric): turned down 20 dB,
+ * with room noise added back at a quiet room's level (−66 dB). Notes must still be heard.
+ */
+class QuietGuitarTest {
+    private fun quiet(x: FloatArray): FloatArray {
+        val g = 0.1f // −20 dB
+        val a = Math.pow(10.0, -66.0 / 20) * Math.sqrt(3.0)
+        val r = kotlin.random.Random(1)
+        return FloatArray(x.size) { (x[it] * g + r.nextDouble(-a, a)).toFloat() }
+    }
+
+    private fun shownNotes(x: FloatArray): List<String> {
+        val e = TunerEngine(Yin(48_000, 4096))
+        return x.toList().chunked(1024).flatMap { e.process(it.toFloatArray()) }
+            .filter { !it.held }.mapNotNull { u -> u.frequencyHz?.let { nearestNote(it).note.toString() } }
+    }
+
+    private fun check(name: String, want: String) {
+        val x = Wav.resource(name).samples
+        val loud = shownNotes(x).count { it == want }
+        val q = shownNotes(quiet(x))
+        val right = q.count { it == want }
+        assertTrue(right >= loud * 0.8, "$name: heard $right frames quietly vs $loud at full level")
+        assertTrue(right >= q.size * 0.95, "$name: wrong notes when quiet: ${q.groupingBy { it }.eachCount()}")
+    }
+
+    @Test fun `quiet A`() = check("A2.wav", "A2")
+    @Test fun `quiet D`() = check("D3.wav", "D3")
+    @Test fun `quiet high E`() = check("E4.wav", "E4")
+    @Test fun `quiet low D`() = check("dropd-D2-b.wav", "D2")
+}

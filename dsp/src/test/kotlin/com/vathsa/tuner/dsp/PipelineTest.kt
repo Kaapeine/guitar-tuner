@@ -60,11 +60,12 @@ class AdaptiveNoiseGateTest {
     private fun room(i: Int) = -53.5 + 2.5 * kotlin.math.sin(i * 0.7)
 
     @Test
-    fun `stays shut on the room noise from the device test`() {
+    fun `learns the room noise from the device test and then stays shut`() {
+        // The gate may open briefly while it learns the room (pitch checks in the engine
+        // keep that from showing anything), but must settle within ~2 s.
         val g = gate()
-        repeat(seconds(10.0)) { assertFalse(g.update(room(it)), "opened at frame $it") }
-        // It learned the room: threshold now well above the noise.
-        assertTrue(g.openDb > -46, "openDb=${g.openDb}")
+        repeat(seconds(2.0)) { g.update(room(it)) }
+        repeat(seconds(10.0)) { assertFalse(g.update(room(it)), "opened at frame $it after settling") }
     }
 
     @Test
@@ -88,12 +89,19 @@ class AdaptiveNoiseGateTest {
     }
 
     @Test
-    fun `quiet room is clamped so it doesn't open on breathing`() {
+    fun `very quiet room is clamped at -75 dB`() {
         val g = gate()
-        repeat(seconds(2.0)) { g.update(-85.0) }
-        assertEquals(-65.0, g.openDb, 1e-9)
-        assertFalse(g.update(-70.0))
-        assertTrue(g.update(-60.0))
+        repeat(seconds(2.0)) { g.update(-95.0) }
+        assertEquals(-75.0, g.openDb, 1e-9)
+        assertFalse(g.update(-80.0))
+        assertTrue(g.update(-70.0))
+    }
+
+    @Test
+    fun `a quiet guitar 20 dB above the room opens the gate`() {
+        val g = gate()
+        repeat(seconds(3.0)) { g.update(-66.0 + kotlin.math.sin(it * 0.7)) }
+        assertTrue(g.update(-46.0), "openDb=${g.openDb}")
     }
 
     @Test

@@ -32,7 +32,7 @@ class TunerEngine(
     /**
      * A new note must be read this many frames in a row before it's shown. With 50% overlap
      * a click or tap lands in at most 2 frames; 4 also lets the steadiness check below see
-     * ~130 ms of pitch (~85 ms extra latency on the first note).
+     * ~130 ms of pitch. 3 was tried: a voice-like glide (−400 c/s) got through.
      */
     private val confirmFrames: Int = 4,
     /**

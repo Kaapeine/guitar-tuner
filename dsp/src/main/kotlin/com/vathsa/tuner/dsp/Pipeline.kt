@@ -94,11 +94,16 @@ class NoiseGate(override val openDb: Double = -50.0, val closeDb: Double = -55.0
 class AdaptiveNoiseGate(
     framesPerSecond: Double,
     private val initialFloorDb: Double = -60.0,
-    private val openMarginDb: Double = 15.0,
+    /**
+     * Kept small on purpose: loudness is a poor way to tell a guitar from background noise
+     * (an unplugged electric is quiet). Pitch steadiness/confidence in TunerEngine does the
+     * real filtering; the gate just skips frames that are basically the room.
+     */
+    private val openMarginDb: Double = 6.0,
     private val hysteresisDb: Double = 5.0,
     riseDbPerSecond: Double = 2.0,
     /** Clamp: never more sensitive than this, even in a silent room. */
-    private val minOpenDb: Double = -65.0,
+    private val minOpenDb: Double = -75.0,
     /** Clamp: never deafer than this, even in a loud room. */
     private val maxOpenDb: Double = -30.0,
 ) : Gate {
