@@ -35,6 +35,12 @@ class Yin(
     private val octaveRatio: Double = 0.3,
     /** Below this, a dip is "basically perfect" and the octave check is skipped. */
     private val octaveMinDepth: Double = 0.005,
+    /**
+     * Never switch down an octave to a pitch below this. No 6-string guitar preset goes
+     * below C2 (65 Hz), and a real A2 tone through a speaker and room was seen to fool the
+     * check into A1 (55 Hz). Revisit for bass support.
+     */
+    private val octaveDownMinHz: Double = 60.0,
 ) : PitchDetector {
 
     private val minTau = max(2, floor(sampleRate / maxFrequencyHz).toInt())
@@ -131,6 +137,7 @@ class Yin(
             if (bestDepth < octaveMinDepth) break
 
             val target = best * 2
+            if (sampleRate.toDouble() / target < octaveDownMinHz) break
             val lo = (target * 0.97).toInt()
             val hi = ceil(target * 1.03).toInt()
             // The whole window must be inside the search range. A window cut off at the edge

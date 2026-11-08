@@ -13,6 +13,9 @@ import kotlin.test.assertTrue
  * - B3: starts with the D strings still ringing quietly, then the B pluck, then a long
  *   decay into noise where YIN alone drifts to B2 / 50 Hz junk.
  * - dropd-D2-ringout: low D left to ring for ~12 s, down to the noise floor.
+ * - speaker-E2-then-A2-a/b: synthetic E2 then A2 (110 Hz) reference tones played from a
+ *   MacBook speaker. In the accuracy check A2 read as A1 (55 Hz): through the speaker and
+ *   room, some frames repeat more cleanly over 2 periods than 1, fooling the octave check.
  * - G3: G string ringing out to −58 dB in a quiet room.
  */
 class RecordedClipsTest {
@@ -55,6 +58,21 @@ class RecordedClipsTest {
         // While the string is still loud, frames should be live (not dimmed as held).
         val loudHeld = shown.count { it.held && it.levelDb > -35 }
         assertTrue(loudHeld == 0, "$loudHeld loud frames marked held")
+    }
+
+    @Test
+    fun `speaker reference tones never read below 60 Hz`() {
+        for (name in listOf("speaker-E2-then-A2-a.wav", "speaker-E2-then-A2-b.wav")) {
+            val x = Wav.resource(name).samples
+            val yin = Yin(48_000, 4096)
+            var i = 0
+            while (i + 4096 <= x.size) {
+                val f = x.copyOfRange(i, i + 4096)
+                val r = yin.detect(f)
+                assertTrue(r == null || r.frequencyHz >= 60.0, "$name at %.2fs read %.1f Hz".format(i / 48000.0, r?.frequencyHz))
+                i += 2048
+            }
+        }
     }
 
     @Test fun `A string`() = assertMostly("A2.wav", "A2", 0.95)

@@ -75,6 +75,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Debug builds only: toggle the REC capture from adb, e.g.
+     * `adb shell am start -n com.vathsa.tuner.debug/com.vathsa.tuner.MainActivity --ez rec true`
+     * (run once to start, again to stop and save).
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("rec", false)) vm.toggleRecording()
+    }
+
     private fun hasMicPermission() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
