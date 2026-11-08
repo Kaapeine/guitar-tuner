@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextStyle
+import kotlin.math.abs
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +49,20 @@ private val Type = Typography().let { t ->
         bodyLarge = t.bodyLarge.h(), bodyMedium = t.bodyMedium.h(), bodySmall = t.bodySmall.h(),
         labelLarge = t.labelLarge.h(), labelMedium = t.labelMedium.h(), labelSmall = t.labelSmall.h(),
     )
+}
+
+/** Within this many cents: fully green. */
+const val TUNE_GREEN_CENTS = 3.0
+/** This far off or more: fully red. */
+const val TUNE_RED_CENTS = 30.0
+
+/**
+ * Green when in tune, red when far off, sweeping the hue through amber in between
+ * (a straight RGB blend of red and green would go muddy brown in the middle).
+ */
+fun tuneColor(cents: Double): Color {
+    val t = ((abs(cents) - TUNE_GREEN_CENTS) / (TUNE_RED_CENTS - TUNE_GREEN_CENTS)).coerceIn(0.0, 1.0).toFloat()
+    return Color.hsv(hue = 140f * (1f - t), saturation = 0.6f, value = 0.9f)
 }
 
 /** Same as the background; the inner shadows alone carry the inset effect. */

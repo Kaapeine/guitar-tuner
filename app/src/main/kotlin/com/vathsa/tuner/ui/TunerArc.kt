@@ -40,7 +40,7 @@ private const val DEG_PER_CENT = HALF_SWEEP_DEG / ARC_RANGE_CENTS
  * outline at the top marks the target. In tune = the ball sits inside the circle.
  */
 @Composable
-fun TunerArc(cents: Double?, locked: Boolean, modifier: Modifier = Modifier) {
+fun TunerArc(cents: Double?, locked: Boolean, ballColor: Color, modifier: Modifier = Modifier) {
     val target = cents?.toFloat()?.coerceIn(-ARC_RANGE_CENTS, ARC_RANGE_CENTS) ?: 0f
     val animCents by animateFloatAsState(
         target,
@@ -119,7 +119,7 @@ fun TunerArc(cents: Double?, locked: Boolean, modifier: Modifier = Modifier) {
         )
 
         // The ball.
-        if (ballAlpha > 0f) drawCircle(TextHi, ballR, pointAt(animCents), alpha = ballAlpha)
+        if (ballAlpha > 0f) drawCircle(ballColor, ballR, pointAt(animCents), alpha = ballAlpha)
     }
 }
 

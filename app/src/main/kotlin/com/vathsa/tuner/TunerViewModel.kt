@@ -1,8 +1,6 @@
 package com.vathsa.tuner
 
 import android.app.Application
-import android.content.Context
-import androidx.core.content.edit
 import android.util.Log
 import com.vathsa.tuner.audio.WavWriter
 import java.io.File
@@ -44,7 +42,7 @@ sealed interface ListenState {
 data class TunerUiState(
     val listen: ListenState = ListenState.NoPermission,
     /** null = chromatic mode. */
-    val tuning: Tuning? = Tunings.Standard,
+    val tuning: Tuning? = null,
     val reading: NoteReading? = null,
 )
 
@@ -52,18 +50,10 @@ data class TunerUiState(
 class TunerViewModel(app: Application) : AndroidViewModel(app) {
     private val mic = MicSource(app)
 
-    private val prefs = app.getSharedPreferences("tuner", Context.MODE_PRIVATE)
-
     private val hasPermission = MutableStateFlow(false)
 
-    /** Last used tuning, remembered across launches. "" = chromatic. */
-    private val tuning = MutableStateFlow<Tuning?>(
-        when (val saved = prefs.getString(KEY_TUNING, null)) {
-            null -> Tunings.Standard // first launch
-            "" -> null // chromatic
-            else -> Tunings.byName(saved) ?: Tunings.Standard // renamed/removed preset
-        },
-    )
+    /** Always starts in chromatic mode (null). */
+    private val tuning = MutableStateFlow<Tuning?>(null)
 
     val tunings: List<Tuning> = Tunings.all
 
@@ -73,7 +63,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTuning(t: Tuning?) {
         tuning.value = t
-        prefs.edit { putString(KEY_TUNING, t?.name ?: "") }
     }
 
     /** True while a debug clip is being captured. */
@@ -154,7 +143,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val TAG = "Tuner"
-        const val KEY_TUNING = "tuning"
         const val FRAME_SIZE = 4096
         const val MAX_CLIP_SECONDS = 20
     }

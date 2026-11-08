@@ -2,6 +2,7 @@ package com.vathsa.tuner.ui
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.LocalTextStyle
@@ -92,11 +93,8 @@ fun TunerScreen(
             is ListenState.Listening -> TunerDisplay(state.reading, l.update, flats = state.tuning?.flats == true)
         }
         Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LevelMeter((state.listen as? ListenState.Listening)?.update?.levelDb)
-            if (onRecord != null) {
-                Spacer(Modifier.width(16.dp))
-                Text(
+        if (onRecord != null) {
+            Text(
                     if (recording) "■ STOP" else "REC",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -107,7 +105,6 @@ fun TunerScreen(
                         .clickable(onClick = onRecord)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
-            }
         }
     }
 }
@@ -126,11 +123,17 @@ private fun TuningHeader(
     var open by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
+            // Double border: an outer outline, a small gap, then the inset button itself.
+            val outer = RoundedCornerShape(16.dp)
+            val inner = RoundedCornerShape(12.dp)
             Row(
                 Modifier
-                    .inset(RoundedCornerShape(50))
+                    .border(1.dp, Surface2, outer)
+                    .padding(4.dp)
+                    .inset(inner)
+                    .border(1.dp, Surface1, inner)
                     .clickable { open = true }
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -181,7 +184,7 @@ private fun TuningHeader(
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (selected == null) {
                 Text("Any note", fontSize = 16.sp, color = TextLo)
@@ -239,24 +242,28 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
     }
     LaunchedEffect(reading?.note) { if (reading == null) locked = false }
 
-    // Dim while off-pitch, full brightness when locked.
-    val noteColor by animateColorAsState(if (locked || reading == null) TextHi else TextHi.copy(alpha = 0.85f), label = "noteColor")
+    // Red when far off → green when in tune. Keeps the last colour while there's no reading.
+    var lastCents by remember { mutableStateOf(TUNE_RED_CENTS) }
+    if (cents != null) lastCents = cents
+    val noteColor by animateColorAsState(tuneColor(lastCents), tween(150), label = "noteColor")
 
     Column(
         Modifier.fillMaxWidth().alpha(if (held) 0.55f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TunerArc(cents, locked)
+        TunerArc(cents, locked, ballColor = noteColor)
 
         Spacer(Modifier.height(8.dp))
         val flat = reading != null && !locked && reading.cents < 0
         val sharp = reading != null && !locked && reading.cents > 0
         Row(verticalAlignment = Alignment.CenterVertically) {
             TuneArrow(pointsRight = true, lit = flat) // flat → tune up
-            Spacer(Modifier.width(28.dp))
+            Spacer(Modifier.width(20.dp))
+            // Fixed width: the arrows stay put whether the note is "E" or "F#".
+            Box(Modifier.width(200.dp), contentAlignment = Alignment.Center) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    reading?.note?.name(flats) ?: "–",
+                    reading?.note?.name(flats) ?: "",
                     fontSize = 112.sp,
                     lineHeight = 112.sp,
                     fontWeight = FontWeight.Bold,
@@ -272,44 +279,14 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
                     )
                 }
             }
-            Spacer(Modifier.width(28.dp))
+            }
+            Spacer(Modifier.width(20.dp))
             TuneArrow(pointsRight = false, lit = sharp) // sharp → tune down
         }
         Text(
             text = cents?.let { "%+d".format(it.roundToInt()) + " cents" } ?: "Pluck a string",
             fontSize = 18.sp,
-            color = TextLo,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = when {
-                reading == null -> " "
-                locked -> "IN TUNE"
-                reading.cents < 0 -> "TUNE UP"
-                else -> "TUNE DOWN"
-            },
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp,
-            color = if (locked) TextHi else TextLo,
-        )
-    }
-}
-
-/** Input level, −80..0 dBFS. Handy for calibrating the noise gate on a real device. */
-@Composable
-private fun LevelMeter(levelDb: Double?) {
-    val fraction = (((levelDb ?: -80.0) + 80.0) / 80.0).coerceIn(0.0, 1.0).toFloat()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(120.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Track)) {
-            Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(TextLo))
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            levelDb?.let { "%.0f dB".format(it.coerceAtLeast(-99.0)) } ?: "",
-            fontSize = 11.sp,
-
-            color = TextLo,
+            color = if (cents != null) noteColor else TextLo,
         )
     }
 }
