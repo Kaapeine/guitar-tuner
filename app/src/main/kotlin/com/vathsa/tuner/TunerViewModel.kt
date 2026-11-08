@@ -1,6 +1,8 @@
 package com.vathsa.tuner
 
 import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
 import android.util.Log
 import com.vathsa.tuner.audio.WavWriter
 import java.io.File
@@ -50,8 +52,18 @@ data class TunerUiState(
 class TunerViewModel(app: Application) : AndroidViewModel(app) {
     private val mic = MicSource(app)
 
+    private val prefs = app.getSharedPreferences("tuner", Context.MODE_PRIVATE)
+
     private val hasPermission = MutableStateFlow(false)
-    private val tuning = MutableStateFlow<Tuning?>(Tunings.Standard)
+
+    /** Last used tuning, remembered across launches. "" = chromatic. */
+    private val tuning = MutableStateFlow<Tuning?>(
+        when (val saved = prefs.getString(KEY_TUNING, null)) {
+            null -> Tunings.Standard // first launch
+            "" -> null // chromatic
+            else -> Tunings.byName(saved) ?: Tunings.Standard // renamed/removed preset
+        },
+    )
 
     val tunings: List<Tuning> = Tunings.all
 
@@ -61,6 +73,7 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTuning(t: Tuning?) {
         tuning.value = t
+        prefs.edit { putString(KEY_TUNING, t?.name ?: "") }
     }
 
     /** True while a debug clip is being captured. */
@@ -117,7 +130,7 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
             // One UI update per chunk is plenty; take the newest hop.
             e.process(chunk.samples, chunk.count).lastOrNull()?.let { u ->
                 // ~2 lines/s, for calibrating on-device: `adb logcat -s Tuner`
-                if (n++ % 12 == 0) {
+                if (BuildConfig.DEBUG && n++ % 12 == 0) {
                     Log.i(
                         TAG,
                         "level=%.1f dB gate=%.1f dB hz=%s held=%s".format(
@@ -141,6 +154,7 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val TAG = "Tuner"
+        const val KEY_TUNING = "tuning"
         const val FRAME_SIZE = 4096
         const val MAX_CLIP_SECONDS = 20
     }

@@ -51,6 +51,14 @@ class NotesTest {
     }
 
     @Test
+    fun `flat tunings are spelled with flats`() {
+        assertEquals("Eb Ab Db Gb Bb Eb", Tunings.EbStandard.strings.joinToString(" ") { it.name(Tunings.EbStandard.flats) })
+        assertEquals("C F Bb Eb G C", Tunings.CStandard.strings.joinToString(" ") { it.name(Tunings.CStandard.flats) })
+        assertEquals("D A D G B E", Tunings.DropD.strings.joinToString(" ") { it.name(Tunings.DropD.flats) })
+        assertEquals(Tunings.DropD, Tunings.byName("Drop D"))
+    }
+
+    @Test
     fun `all tunings have six strings, low to high`() {
         for (t in Tunings.all) {
             assertEquals(6, t.strings.size, t.name)

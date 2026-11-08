@@ -89,7 +89,7 @@ fun TunerScreen(
         when (val l = state.listen) {
             ListenState.NoPermission -> PermissionPrompt(permanentlyDenied, onRequestPermission, onOpenSettings)
             is ListenState.Failed -> Message("Microphone error", l.message)
-            is ListenState.Listening -> TunerDisplay(state.reading, l.update)
+            is ListenState.Listening -> TunerDisplay(state.reading, l.update, flats = state.tuning?.flats == true)
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -166,7 +166,7 @@ private fun TuningHeader(
                                     modifier = Modifier.width(130.dp),
                                 )
                                 Text(
-                                    t?.strings?.joinToString(" ") { it.name } ?: "",
+                                    t?.let { tt -> tt.strings.joinToString(" ") { it.name(tt.flats) } } ?: "",
                                     fontSize = 13.sp,
                                     color = TextLo.copy(alpha = 0.6f),
                                 )
@@ -189,7 +189,7 @@ private fun TuningHeader(
                 for (n in selected.strings) {
                     val on = n == activeNote
                     Text(
-                        n.name,
+                        n.name(selected.flats),
                         fontSize = 16.sp,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                         color = if (on) TextHi else TextLo,
@@ -217,7 +217,7 @@ private fun Chevron(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?) {
+private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, flats: Boolean) {
     val held = update?.held == true
     val cents = reading?.cents
 
@@ -256,7 +256,7 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?) {
             Spacer(Modifier.width(28.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    reading?.note?.name ?: "–",
+                    reading?.note?.name(flats) ?: "–",
                     fontSize = 112.sp,
                     lineHeight = 112.sp,
                     fontWeight = FontWeight.Bold,

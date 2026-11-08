@@ -6,10 +6,14 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private val NOTE_NAMES = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+private val FLAT_NAMES = arrayOf("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 
 /** A note in 12-TET, identified by its MIDI number (A4 = 69, E2 = 40). */
 data class Note(val midi: Int) {
     val name: String get() = NOTE_NAMES[midi.mod(12)]
+
+    /** Name spelled with flats (Eb) or sharps (D#). */
+    fun name(flats: Boolean): String = (if (flats) FLAT_NAMES else NOTE_NAMES)[midi.mod(12)]
     val octave: Int get() = midi.floorDiv(12) - 1
 
     fun frequency(a4: Double = A4_DEFAULT): Double = a4 * 2.0.pow((midi - 69) / 12.0)
@@ -41,7 +45,8 @@ fun nearestNote(frequencyHz: Double, a4: Double = Note.A4_DEFAULT): NoteReading 
     return NoteReading(note, frequencyHz, target, cents(frequencyHz, target))
 }
 
-data class Tuning(val name: String, val strings: List<Note>) {
+/** [flats]: spell this tuning's notes with flats (Eb Standard reads Eb Ab Db…, not D# G# C#…). */
+data class Tuning(val name: String, val strings: List<Note>, val flats: Boolean = false) {
     /** Instrument mode: the closest string in this tuning, even if it's far off. */
     fun nearestString(frequencyHz: Double, a4: Double = Note.A4_DEFAULT): NoteReading =
         strings
@@ -50,15 +55,18 @@ data class Tuning(val name: String, val strings: List<Note>) {
 }
 
 object Tunings {
-    private fun tuning(name: String, notes: String) =
-        Tuning(name, notes.split(" ").map(Note::parse))
+    private fun tuning(name: String, notes: String, flats: Boolean = false) =
+        Tuning(name, notes.split(" ").map(Note::parse), flats)
 
     val Standard = tuning("Standard", "E2 A2 D3 G3 B3 E4")
-    val EbStandard = tuning("Eb Standard", "D#2 G#2 C#3 F#3 A#3 D#4")
-    val CStandard = tuning("C Standard", "C2 F2 A#2 D#3 G3 C4")
+    val DropD = tuning("Drop D", "D2 A2 D3 G3 B3 E4")
+    val EbStandard = tuning("Eb Standard", "D#2 G#2 C#3 F#3 A#3 D#4", flats = true)
+    val CStandard = tuning("C Standard", "C2 F2 A#2 D#3 G3 C4", flats = true)
     val DropC = tuning("Drop C", "C2 G2 C3 F3 A3 D4")
     val Dadgad = tuning("DADGAD", "D2 A2 D3 G3 A3 D4")
     val OpenG = tuning("Open G", "D2 G2 D3 G3 B3 D4")
 
-    val all = listOf(Standard, EbStandard, CStandard, DropC, Dadgad, OpenG)
+    val all = listOf(Standard, DropD, EbStandard, CStandard, DropC, Dadgad, OpenG)
+
+    fun byName(name: String): Tuning? = all.firstOrNull { it.name == name }
 }
