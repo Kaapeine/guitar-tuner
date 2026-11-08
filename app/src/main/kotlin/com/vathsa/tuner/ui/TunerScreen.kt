@@ -61,6 +61,9 @@ import com.vathsa.tuner.dsp.TunerEngine
 import com.vathsa.tuner.dsp.Tuning
 import com.vathsa.tuner.dsp.Tunings
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -70,8 +73,8 @@ private val MENU_WIDTH = 300.dp
 /** Enter "in tune" within ±5 ¢, leave only past ±7 ¢ so it doesn't flicker. */
 private const val LOCK_ENTER_CENTS = TUNE_GREEN_CENTS
 private const val LOCK_EXIT_CENTS = 7.0
-/** How long you must hold in tune before it locks (pulse + haptic). */
-private const val LOCK_HOLD_MS = 500L
+/** How long you must hold in tune before it locks (green arc + haptic). */
+private const val LOCK_HOLD_MS = 250L
 
 @Composable
 fun TunerScreen(
@@ -221,23 +224,27 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
     val held = update?.held == true
     val cents = reading?.cents
 
-    // Lock = held within tolerance for LOCK_HOLD_MS, with hysteresis on exit.
+    // Lock = within ±LOCK_ENTER_CENTS for LOCK_HOLD_MS. The effect is keyed on the wider
+    // ±LOCK_EXIT_CENTS zone, so brief flickers between 5 and 7 cents neither restart the
+    // timer nor unlock; only going past 7 cents (or losing the note) does.
     var locked by remember { mutableStateOf(false) }
-    val inZone = cents != null && !held && abs(cents) <= if (locked) LOCK_EXIT_CENTS else LOCK_ENTER_CENTS
+    val near = cents != null && abs(cents) <= LOCK_EXIT_CENTS
+    val currentCents by rememberUpdatedState(cents)
     val view = LocalView.current
-    LaunchedEffect(inZone) {
-        if (inZone && !locked) {
-            delay(LOCK_HOLD_MS)
-            locked = true
-            view.performHapticFeedback(
-                if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
-                else HapticFeedbackConstants.KEYBOARD_TAP,
-            )
-        } else if (!inZone && !held) {
+    LaunchedEffect(near, reading?.note) {
+        if (!near) {
             locked = false
+            return@LaunchedEffect
         }
+        if (locked) return@LaunchedEffect
+        snapshotFlow { currentCents?.let { abs(it) <= LOCK_ENTER_CENTS } == true }.first { it }
+        delay(LOCK_HOLD_MS)
+        locked = true
+        view.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+            else HapticFeedbackConstants.KEYBOARD_TAP,
+        )
     }
-    LaunchedEffect(reading?.note) { if (reading == null) locked = false }
 
     // Red when far off → green when in tune. Keeps the last colour while there's no reading.
     var lastCents by remember { mutableStateOf(TUNE_RED_CENTS) }
