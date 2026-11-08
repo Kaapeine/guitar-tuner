@@ -60,7 +60,8 @@ fun TunerArc(cents: Double?, locked: Boolean, ballColor: Color, modifier: Modifi
         val w = size.width
         val line = w * 0.006f
         val targetR = w * 0.045f
-        val ballR = targetR * 0.62f
+        // Same size as the target: in tune, the ball exactly fills the circle.
+        val ballR = targetR
 
         // Circle whose top edge is the curve; chord spans ~90% of the width.
         val radius = w * 0.55f
@@ -71,9 +72,12 @@ fun TunerArc(cents: Double?, locked: Boolean, ballColor: Color, modifier: Modifi
             return Offset(center.x + radius * cos(a).toFloat(), center.y + radius * sin(a).toFloat())
         }
 
+        // In tune: the curve and the target turn the tuned green.
+        val tuned = tuneColor(0.0)
+
         // The curve.
         drawArc(
-            Track, -90f - HALF_SWEEP_DEG, 2 * HALF_SWEEP_DEG, false,
+            lerp(Track, tuned, lockAmount), -90f - HALF_SWEEP_DEG, 2 * HALF_SWEEP_DEG, false,
             Offset(center.x - radius, center.y - radius), Size(radius * 2, radius * 2),
             style = Stroke(line, cap = StrokeCap.Round),
         )
@@ -111,10 +115,10 @@ fun TunerArc(cents: Double?, locked: Boolean, ballColor: Color, modifier: Modifi
         val top = pointAt(0f)
         drawCircle(Bg, targetR, top) // hide the curve behind the target
         if (lockAmount > 0f) {
-            drawCircle(TextHi, targetR * (1.25f + 0.15f * pulse), top, alpha = lockAmount * (0.06f + 0.06f * pulse))
+            drawCircle(tuned, targetR * (1.25f + 0.15f * pulse), top, alpha = lockAmount * (0.08f + 0.08f * pulse))
         }
         drawCircle(
-            lerp(TextLo, TextHi, lockAmount), targetR, top,
+            lerp(TextLo, tuned, lockAmount), targetR, top,
             style = Stroke(line * (1f + 0.5f * lockAmount)),
         )
 

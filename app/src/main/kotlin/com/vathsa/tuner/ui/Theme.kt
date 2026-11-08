@@ -74,8 +74,9 @@ fun tuneColor(cents: Double): Color {
 }
 
 /**
- * Soundbrenner-style hardware button: a dark recessed socket with a slightly lighter,
- * raised cap sitting in it (soft shadow under the cap, faint highlight on its top edge).
+ * Soundbrenner-style hardware button: a dark recessed socket (shaded top to bottom) with
+ * a raised cap in the app's background colour sitting in it (soft shadow under the cap,
+ * faint highlight on its top edge).
  * Apply to the cap's container; [content] goes on the cap.
  */
 @Composable
@@ -91,7 +92,8 @@ fun SocketButton(
     Box(
         modifier
             .clip(socket)
-            .background(SocketFill)
+            // Recess: darkest at the top (in shadow), lighter toward the bottom lip.
+            .background(Brush.verticalGradient(listOf(SocketTop, SocketBottom)))
             .innerShadow(socket, Shadow(radius = 5.dp, color = Color.Black.copy(alpha = 0.9f), offset = DpOffset(0.dp, 2.dp)))
             .padding(gap),
     ) {
@@ -100,7 +102,7 @@ fun SocketButton(
                 .matchParentSize()
                 .dropShadow(cap, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = 0.7f), offset = DpOffset(0.dp, 3.dp)))
                 .clip(cap)
-                .background(Brush.verticalGradient(listOf(CapTop, CapBottom)))
+                .background(Bg)
                 .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)), cap)
                 .clickable(onClick = onClick),
             content = content,
@@ -108,9 +110,8 @@ fun SocketButton(
     }
 }
 
-private val SocketFill = Color(0xFF0A0A0A)
-private val CapTop = Color(0xFF262626)
-private val CapBottom = Color(0xFF1B1B1B)
+private val SocketTop = Color(0xFF020202)
+private val SocketBottom = Color(0xFF1E1E1E)
 
 /** Same as the background; the inner shadows alone carry the inset effect. */
 val InsetFill = Bg
