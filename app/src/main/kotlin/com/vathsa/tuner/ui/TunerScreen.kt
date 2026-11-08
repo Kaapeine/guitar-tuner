@@ -4,6 +4,7 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -62,6 +63,9 @@ import com.vathsa.tuner.dsp.Tunings
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val BUTTON_WIDTH = 210.dp
+private val MENU_WIDTH = 300.dp
 
 /** Enter "in tune" within ±3 ¢, leave only past ±5 ¢ so it doesn't flicker. */
 private const val LOCK_ENTER_CENTS = 3.0
@@ -124,7 +128,7 @@ private fun TuningHeader(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             // Fixed size so it doesn't resize with the tuning name ("DADGAD" vs "Eb Standard").
-            SocketButton(onClick = { open = true }, modifier = Modifier.size(width = 210.dp, height = 58.dp)) {
+            SocketButton(onClick = { open = true }, modifier = Modifier.size(width = BUTTON_WIDTH, height = 58.dp)) {
                 Text(
                     selected?.name ?: "Chromatic",
                     color = TextHi,
@@ -144,6 +148,10 @@ private fun TuningHeader(
                 onDismissRequest = { open = false },
                 containerColor = Surface1,
                 shape = RoundedCornerShape(12.dp),
+                // The menu anchors to the button's left edge; with a fixed width we can shift
+                // it left by half the difference so it's centred under the (centred) button.
+                modifier = Modifier.width(MENU_WIDTH),
+                offset = DpOffset((BUTTON_WIDTH - MENU_WIDTH) / 2, 8.dp),
             ) {
                 val options: List<Tuning?> = listOf(null) + tunings
                 for (t in options) {

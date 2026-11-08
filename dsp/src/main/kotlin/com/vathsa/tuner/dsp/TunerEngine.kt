@@ -31,9 +31,20 @@ class TunerEngine(
     private val jumpCents: Double = 50.0,
     /**
      * A new note must be read this many frames in a row before it's shown. With 50% overlap
-     * a click or tap lands in at most 2 frames, so 3 filters them out (~40 ms extra latency).
+     * a click or tap lands in at most 2 frames; 4 also lets the steadiness check below see
+     * ~130 ms of pitch (~85 ms extra latency on the first note).
      */
-    private val confirmFrames: Int = 3,
+    private val confirmFrames: Int = 4,
+    /**
+     * Those frames must all stay within this many cents of the first one. A plucked string
+     * is steady; voices and other background sounds glide, so they never confirm.
+     */
+    private val steadyCents: Double = 25.0,
+    /**
+     * Minimum detector confidence for frames that start a new note. Excludes YIN's
+     * weak fallback matches (confidence < 0.88), which are fine for sustaining a note.
+     */
+    private val newNoteMinConfidence: Double = 0.88,
 ) {
     /**
      * @property levelDb input level of this frame, dBFS.
@@ -110,8 +121,19 @@ class TunerEngine(
             val isNewNote = current == null || abs(cents(f, current)) > jumpCents
             if (isNewNote) {
                 // Count consecutive frames agreeing on this new note.
-                candidateCount = if (candidate?.let { abs(cents(f, it)) <= jumpCents } == true) candidateCount + 1 else 1
-                candidate = f
+                val anchor = candidate
+                when {
+                    result.confidence < newNoteMinConfidence -> {
+                        candidate = null
+                        candidateCount = 0
+                    }
+                    // Still steady relative to where this candidate started.
+                    anchor != null && abs(cents(f, anchor)) <= steadyCents -> candidateCount++
+                    else -> {
+                        candidate = f
+                        candidateCount = 1
+                    }
+                }
                 if (current != null) contradictFrames++
 
                 // Show it only once it's been seen in enough frames in a row (filters clicks),

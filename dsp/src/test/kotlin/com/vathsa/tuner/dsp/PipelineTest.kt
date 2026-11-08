@@ -1,6 +1,7 @@
 package com.vathsa.tuner.dsp
 
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -175,6 +176,27 @@ class TunerEngineClickTest {
         val shown = e.process(note).mapNotNull { it.frequencyHz }
         val off = shown.filter { abs(cents(it, a2)) > 50 }
         assertTrue(off.isEmpty(), "left A2: $off")
+    }
+
+    /** Harmonic tone whose pitch glides like a voice (~400 cents/s), not steady like a string. */
+    private fun glide(fromHz: Double, centsPerSecond: Double, seconds: Double): FloatArray {
+        val n = (sr * seconds).toInt()
+        var phase = 0.0
+        return FloatArray(n) { i ->
+            val f = fromHz * Math.pow(2.0, centsPerSecond * i / sr / 1200)
+            phase += 2 * Math.PI * f / sr
+            (0.3 * (sin(phase) + 0.5 * sin(2 * phase) + 0.3 * sin(3 * phase))).toFloat()
+        }
+    }
+
+    @Test
+    fun `a voice-like gliding tone does not show a note`() {
+        for (rate in listOf(400.0, -400.0, 600.0)) {
+            val e = TunerEngine(Yin(sr, 4096))
+            val sig = FloatArray(sr / 2) + glide(180.0, rate, 0.6) + FloatArray(sr / 2)
+            val shown = e.process(sig).mapNotNull { it.frequencyHz }
+            assertTrue(shown.isEmpty(), "rate $rate c/s showed ${shown.size} frames")
+        }
     }
 
     @Test
