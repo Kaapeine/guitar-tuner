@@ -134,7 +134,7 @@ private fun TuningHeader(
             SocketButton(onClick = { open = true }, modifier = Modifier.size(width = BUTTON_WIDTH, height = 58.dp)) {
                 Text(
                     selected?.name ?: "Chromatic",
-                    color = TextHi,
+                    color = TextLo,
                     style = LocalTextStyle.current.copy(
                         fontSize = 18.sp,
                         lineHeight = 18.sp,
