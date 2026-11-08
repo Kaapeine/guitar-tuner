@@ -8,6 +8,14 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.innerShadow
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
@@ -64,6 +72,45 @@ fun tuneColor(cents: Double): Color {
     val t = ((abs(cents) - TUNE_GREEN_CENTS) / (TUNE_RED_CENTS - TUNE_GREEN_CENTS)).coerceIn(0.0, 1.0).toFloat()
     return Color.hsv(hue = 140f * (1f - t), saturation = 0.6f, value = 0.9f)
 }
+
+/**
+ * Soundbrenner-style hardware button: a dark recessed socket with a slightly lighter,
+ * raised cap sitting in it (soft shadow under the cap, faint highlight on its top edge).
+ * Apply to the cap's container; [content] goes on the cap.
+ */
+@Composable
+fun SocketButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    socketRadius: Dp = 18.dp,
+    gap: Dp = 5.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val socket = RoundedCornerShape(socketRadius)
+    val cap = RoundedCornerShape(socketRadius - gap)
+    Box(
+        modifier
+            .clip(socket)
+            .background(SocketFill)
+            .innerShadow(socket, Shadow(radius = 5.dp, color = Color.Black.copy(alpha = 0.9f), offset = DpOffset(0.dp, 2.dp)))
+            .padding(gap),
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .dropShadow(cap, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = 0.7f), offset = DpOffset(0.dp, 3.dp)))
+                .clip(cap)
+                .background(Brush.verticalGradient(listOf(CapTop, CapBottom)))
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)), cap)
+                .clickable(onClick = onClick),
+            content = content,
+        )
+    }
+}
+
+private val SocketFill = Color(0xFF0A0A0A)
+private val CapTop = Color(0xFF262626)
+private val CapBottom = Color(0xFF1B1B1B)
 
 /** Same as the background; the inner shadows alone carry the inset effect. */
 val InsetFill = Bg

@@ -123,19 +123,8 @@ private fun TuningHeader(
     var open by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
-            // Double border: an outer outline, a small gap, then the inset button itself.
-            val outer = RoundedCornerShape(16.dp)
-            val inner = RoundedCornerShape(12.dp)
-            Row(
-                Modifier
-                    .border(1.dp, Surface2, outer)
-                    .padding(4.dp)
-                    .inset(inner)
-                    .border(1.dp, Surface1, inner)
-                    .clickable { open = true }
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // Fixed size so it doesn't resize with the tuning name ("DADGAD" vs "Eb Standard").
+            SocketButton(onClick = { open = true }, modifier = Modifier.size(width = 210.dp, height = 58.dp)) {
                 Text(
                     selected?.name ?: "Chromatic",
                     color = TextHi,
@@ -144,11 +133,11 @@ private fun TuningHeader(
                         lineHeight = 18.sp,
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                     ),
+                    modifier = Modifier.align(Alignment.Center),
                 )
-                Spacer(Modifier.width(10.dp))
                 // Heros has a tall ascent, so the letters sit ~0.1em below the line box's
                 // center; nudge the chevron down to match the visual center of the text.
-                Chevron(Modifier.offset(y = 2.dp))
+                Chevron(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).offset(y = 2.dp))
             }
             DropdownMenu(
                 expanded = open,
@@ -184,7 +173,7 @@ private fun TuningHeader(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (selected == null) {
                 Text("Any note", fontSize = 16.sp, color = TextLo)
@@ -262,13 +251,15 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
             // Fixed width: the arrows stay put whether the note is "E" or "F#".
             Box(Modifier.width(200.dp), contentAlignment = Alignment.Center) {
             Row(verticalAlignment = Alignment.Bottom) {
+                // With no note, draw an invisible placeholder rather than "": empty text lays
+                // out at a different height, which would shift the cents / "Pluck a string" line.
                 Text(
-                    reading?.note?.name(flats) ?: "",
+                    reading?.note?.name(flats) ?: "E",
                     fontSize = 112.sp,
                     lineHeight = 112.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-2).sp,
-                    color = noteColor,
+                    color = if (reading != null) noteColor else Color.Transparent,
                 )
                 if (reading != null) {
                     Text(
