@@ -65,7 +65,9 @@ fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit) {
         drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
         modifier = Modifier.width(280.dp),
     ) {
-        LissajousLogo(Modifier.padding(start = 28.dp, top = 32.dp, bottom = 24.dp).size(40.dp))
+        Box(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
+            LissajousLogo(Modifier.size(40.dp))
+        }
         for (t in Tool.entries) DrawerRow(t.label, selected = t == current) { onTool(t) }
         HorizontalDivider(color = Surface2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         DrawerRow("Settings", selected = false, lamp = false, onClick = onSettings)
