@@ -45,6 +45,14 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+        // Release-speed build for timing (`--ez bench true`): not debuggable, debug-signed,
+        // installs alongside the others.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".bench"
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {

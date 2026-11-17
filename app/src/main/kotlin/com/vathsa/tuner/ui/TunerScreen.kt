@@ -10,6 +10,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -81,6 +82,8 @@ fun TunerScreen(
     state: TunerUiState,
     tunings: List<Tuning>,
     onSelectTuning: (Tuning?) -> Unit,
+    /** Opens the app's own settings screen. */
+    onShowSettings: () -> Unit,
     onRequestPermission: () -> Unit,
     permanentlyDenied: Boolean,
     onOpenSettings: () -> Unit,
@@ -88,16 +91,19 @@ fun TunerScreen(
     onRecord: (() -> Unit)? = null,
     recording: Boolean = false,
 ) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        // Below the top bar (tool switcher and gear).
+        Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = TopBarHeight + 4.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TuningHeader(state.tuning, tunings, onSelectTuning, activeNote = state.reading?.note)
+        TuningHeader(state.tuning, tunings, onSelectTuning, activeNote = (state.provisional ?: state.reading)?.note)
         Spacer(Modifier.weight(1f))
         when (val l = state.listen) {
             ListenState.NoPermission -> PermissionPrompt(permanentlyDenied, onRequestPermission, onOpenSettings)
             is ListenState.Failed -> Message("Microphone error", l.message)
-            is ListenState.Listening -> TunerDisplay(state.reading, l.update, flats = state.tuning?.flats == true)
+            is ListenState.Listening ->
+                TunerDisplay(state.reading, state.provisional, l.update, flats = state.tuning?.flats == true)
         }
         Spacer(Modifier.weight(1f))
         if (onRecord != null) {
@@ -113,6 +119,8 @@ fun TunerScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
         }
+    }
+        SettingsGear(onShowSettings)
     }
 }
 
@@ -131,7 +139,11 @@ private fun TuningHeader(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             // Fixed size so it doesn't resize with the tuning name ("DADGAD" vs "Eb Standard").
-            SocketButton(onClick = { open = true }, modifier = Modifier.size(width = BUTTON_WIDTH, height = 58.dp)) {
+            NeuButton(
+                onClick = { open = true },
+                modifier = Modifier.size(width = BUTTON_WIDTH, height = 48.dp),
+                shape = RoundedCornerShape(24.dp),
+            ) {
                 Text(
                     selected?.name ?: "Chromatic",
                     color = TextLo,
@@ -157,7 +169,19 @@ private fun TuningHeader(
                 offset = DpOffset((BUTTON_WIDTH - MENU_WIDTH) / 2, 8.dp),
             ) {
                 val options: List<Tuning?> = listOf(null) + tunings
-                for (t in options) {
+                for ((i, t) in options.withIndex()) {
+                    // A small heading wherever the group changes (Bass, Ukulele, Custom).
+                    val prev = options.getOrNull(i - 1)
+                    if (t != null && prev != null && menuGroup(prev) != menuGroup(t)) {
+                        Text(
+                            menuGroup(t).uppercase(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            color = TextLo.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                        )
+                    }
                     val isSelected = t == selected
                     DropdownMenuItem(
                         text = {
@@ -203,6 +227,9 @@ private fun TuningHeader(
     }
 }
 
+/** Heading a tuning sits under in the menu: its instrument, or "Custom" for the user's own. */
+private fun menuGroup(t: Tuning): String = if (t in Tunings.all) t.instrument.label else "Custom"
+
 @Composable
 private fun Chevron(modifier: Modifier = Modifier) {
     Canvas(modifier.size(10.dp)) {
@@ -220,9 +247,12 @@ private fun Chevron(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, flats: Boolean) {
+private fun TunerDisplay(reading: NoteReading?, provisional: NoteReading?, update: TunerEngine.Update?, flats: Boolean) {
     val held = update?.held == true
-    val cents = reading?.cents
+    // A provisional note (just plucked, not confirmed) shows its name dimmed, with no
+    // cents, needle or lock until it confirms.
+    val shown = provisional ?: reading
+    val cents = if (provisional != null) null else reading?.cents
 
     // Lock = within ±LOCK_ENTER_CENTS for LOCK_HOLD_MS. The effect is keyed on the wider
     // ±LOCK_EXIT_CENTS zone, so brief flickers between 5 and 7 cents neither restart the
@@ -231,7 +261,7 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
     val near = cents != null && abs(cents) <= LOCK_EXIT_CENTS
     val currentCents by rememberUpdatedState(cents)
     val view = LocalView.current
-    LaunchedEffect(near, reading?.note) {
+    LaunchedEffect(near, shown?.note) {
         if (!near) {
             locked = false
             return@LaunchedEffect
@@ -258,8 +288,8 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
         TunerArc(cents, locked, ballColor = noteColor)
 
         Spacer(Modifier.height(8.dp))
-        val flat = reading != null && !locked && reading.cents < 0
-        val sharp = reading != null && !locked && reading.cents > 0
+        val flat = cents != null && !locked && cents < 0
+        val sharp = cents != null && !locked && cents > 0
         Row(verticalAlignment = Alignment.CenterVertically) {
             TuneArrow(pointsRight = true, lit = flat) // flat → tune up
             Spacer(Modifier.width(20.dp))
@@ -268,19 +298,24 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
             Row(verticalAlignment = Alignment.Bottom) {
                 // With no note, draw an invisible placeholder rather than "": empty text lays
                 // out at a different height, which would shift the cents / "Pluck a string" line.
+                val color = when {
+                    provisional != null -> TextLo
+                    reading != null -> noteColor
+                    else -> Color.Transparent
+                }
                 Text(
-                    reading?.note?.name(flats) ?: "E",
+                    shown?.note?.name(flats) ?: "E",
                     fontSize = 112.sp,
                     lineHeight = 112.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-2).sp,
-                    color = if (reading != null) noteColor else Color.Transparent,
+                    color = color,
                 )
-                if (reading != null) {
+                if (shown != null) {
                     Text(
-                        reading.note.octave.toString(),
+                        shown.note.octave.toString(),
                         fontSize = 28.sp,
-                        color = noteColor.copy(alpha = 0.5f),
+                        color = color.copy(alpha = 0.5f),
                         modifier = Modifier.padding(bottom = 18.dp, start = 4.dp),
                     )
                 }
@@ -290,7 +325,11 @@ private fun TunerDisplay(reading: NoteReading?, update: TunerEngine.Update?, fla
             TuneArrow(pointsRight = false, lit = sharp) // sharp → tune down
         }
         Text(
-            text = cents?.let { "%+d".format(it.roundToInt()) + " cents" } ?: "Pluck a string",
+            text = when {
+                cents != null -> "%+d".format(cents.roundToInt()) + " cents"
+                provisional != null -> "·  ·  ·" // listening; cents follow once confirmed
+                else -> "Pluck a string"
+            },
             fontSize = 18.sp,
             color = if (cents != null) noteColor else TextLo,
         )
@@ -344,6 +383,7 @@ private fun TunerScreenPreview() {
             ),
             tunings = Tunings.all,
             onSelectTuning = {},
+            onShowSettings = {},
             onRequestPermission = {},
             permanentlyDenied = false,
             onOpenSettings = {},

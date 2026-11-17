@@ -154,8 +154,9 @@ class TunerEngineTest_NoPluck {
         // Same level, octave up, no attack: like a fading string slipping an octave.
         val ups = e.process(Signals.sawtooth(a3, sr, sr * 2))
         val firstA3 = ups.indexOfFirst { u -> u.frequencyHz?.let { abs(cents(it, a3)) < 5 } == true }
-        // Held on A2 for ~1.5 s (~35 hops), then the persistent A3 wins.
-        assertTrue(firstA3 in 30..40, "switched after $firstA3 hops")
+        // Held on A2 for ~1.5 s, then the persistent A3 wins.
+        val ms = firstA3 * e.hop * 1000 / sr
+        assertTrue(ms in 1280..1710, "switched after $ms ms")
         assertTrue(ups.take(firstA3).all { u -> u.frequencyHz?.let { abs(cents(it, a2)) < 5 } == true })
     }
 }
@@ -253,13 +254,14 @@ class TunerEngineTest {
         val after = feed(e, FloatArray(sr * 2))
         // Frames overlap, so the first frame or two after the cut still contain the note.
         val firstHeld = after.indexOfFirst { it.held }
-        // Held starts after 3 consecutive misses.
-        assertTrue(firstHeld in 3..6, "first held frame at $firstHeld")
+        // Held starts once frames stop containing the note, plus 150 ms of misses.
+        val heldAfterMs = firstHeld * e.hop * 1000 / sr
+        assertTrue(heldAfterMs in 120..260, "first held frame after $heldAfterMs ms")
         assertNotNull(after[firstHeld].frequencyHz)
-        // 800 ms hold ≈ 18 hops at 2048/48k.
+        // 800 ms hold.
         assertNull(after.last().frequencyHz)
-        val heldCount = after.count { it.held }
-        assertTrue(heldCount in 13..21, "held for $heldCount frames")
+        val heldMs = after.count { it.held } * e.hop * 1000 / sr
+        assertTrue(heldMs in 550..900, "held for $heldMs ms")
     }
 
     @Test
@@ -273,8 +275,9 @@ class TunerEngineTest {
         val firstOnD3 = updates.indexOfFirst { u ->
             u.frequencyHz?.let { abs(cents(it, d3)) < 2 } == true
         }
-        // Frames straddling the change + median of 5 → a handful of hops (~43 ms each).
-        assertTrue(firstOnD3 in 0..5, "took $firstOnD3 hops")
+        // Frames straddling the change + the confirm span. Was ≤ 5 hops at 2048 (213 ms).
+        val ms = (firstOnD3 + 1) * e.hop * 1000 / sr
+        assertTrue(ms <= 213, "took $ms ms")
     }
 
     @Test

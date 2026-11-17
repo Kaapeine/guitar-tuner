@@ -9,7 +9,7 @@ import kotlin.math.min
  * YIN pitch detector (de Cheveigné & Kawahara, 2002).
  *
  * Steps, per the paper:
- *  1. Difference function   d(τ) = Σ (x[j] − x[j+τ])²
+ *  1. Difference function   d(τ) = Σ (x[j] − x[j+τ])²   (pluggable: [DifferenceFunction])
  *  2. Cumulative mean normalized difference  d'(τ) = d(τ) · τ / Σ_{k=1..τ} d(k)
  *  3. Absolute threshold: first τ where d'(τ) < threshold, then walk down to its local minimum
  *  4. Parabolic interpolation around that minimum for sub-sample precision
@@ -41,6 +41,8 @@ class Yin(
      * check into A1 (55 Hz). Revisit for bass support.
      */
     private val octaveDownMinHz: Double = 60.0,
+    /** Step 1. Any implementation must match [DirectDifference]; FFT is ~25× faster. */
+    private val difference: DifferenceFunction = FftDifference(),
 ) : PitchDetector {
 
     private val minTau = max(2, floor(sampleRate / maxFrequencyHz).toInt())
@@ -66,7 +68,7 @@ class Yin(
     override fun detect(frame: FloatArray): PitchResult? {
         require(frame.size >= frameSize) { "frame has ${frame.size} samples, need $frameSize" }
 
-        differenceFunction(frame)
+        difference.compute(frame, window, lastTau, diff)
         cumulativeMeanNormalize()
 
         val firstTau = absoluteThreshold() ?: fallbackMinimum() ?: return null
@@ -82,18 +84,6 @@ class Yin(
             frequencyHz = sampleRate / refinedTau,
             confidence = (1.0 - cmnd[tau]).coerceIn(0.0, 1.0),
         )
-    }
-
-    private fun differenceFunction(x: FloatArray) {
-        diff[0] = 0.0
-        for (tau in 1..lastTau) {
-            var sum = 0.0
-            for (j in 0 until window) {
-                val delta = (x[j] - x[j + tau]).toDouble()
-                sum += delta * delta
-            }
-            diff[tau] = sum
-        }
     }
 
     private fun cumulativeMeanNormalize() {

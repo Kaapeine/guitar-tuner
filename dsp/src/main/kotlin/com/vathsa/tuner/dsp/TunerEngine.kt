@@ -1,6 +1,7 @@
 package com.vathsa.tuner.dsp
 
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * The full pitch pipeline, independent of where the audio comes from:
@@ -11,18 +12,29 @@ import kotlin.math.abs
  */
 class TunerEngine(
     private val detector: PitchDetector,
-    hop: Int = detector.frameSize / 2,
+    /**
+     * Samples between frames: 512 = a reading every 10.7 ms at 48 kHz. Smaller hops only
+     * shave the wait for the next frame (the confirm span dominates latency) and cost CPU,
+     * which the FFT difference function makes cheap.
+     */
+    val hop: Int = detector.frameSize / 8,
     /** Defaults to a self-calibrating gate that follows the room's noise floor. */
     private val gate: Gate = AdaptiveNoiseGate(framesPerSecond = detector.sampleRate.toDouble() / hop),
-    private val smoother: PitchSmoother = PitchSmoother(),
+    private val smoother: PitchSmoother = PitchSmoother.forFrameRate(detector.sampleRate.toDouble() / hop),
     holdMillis: Int = 800,
-    /** Consecutive frames without a pitch before smoothing history is dropped. */
-    private val resetAfterMisses: Int = 3,
     /**
-     * Level rise over the last few frames that counts as a new pluck. Measured against the
-     * quietest of the last 3 frames: with 50% overlap an attack is spread over 2–3 frames.
+     * No pitch for this long drops the smoothing history. All the `…Millis` settings are
+     * turned into frame counts by truncating to whole hops; the defaults were picked so the
+     * counts tuned at hop 2048 come out unchanged at both 48 kHz and 44.1 kHz.
      */
+    resetAfterMissesMillis: Int = 150,
+    /** Level rise that counts as a new pluck. */
     private val onsetRiseDb: Double = 6.0,
+    /**
+     * The rise is measured against the quietest frame in this lookback. Overlapping frames
+     * smear an attack across about one frame length (85 ms), so this has to be longer.
+     */
+    onsetLookbackMillis: Int = 150,
     /** After a pluck, the reading may move to any note for this long (incl. confirmation). */
     onsetWindowMillis: Int = 350,
     /** A different note that persists this long without a new pluck is accepted anyway. */
@@ -30,11 +42,15 @@ class TunerEngine(
     /** Bigger moves than this count as "a different note" rather than tuning drift. */
     private val jumpCents: Double = 50.0,
     /**
-     * A new note must be read this many frames in a row before it's shown. With 50% overlap
-     * a click or tap lands in at most 2 frames; 4 also lets the steadiness check below see
-     * ~130 ms of pitch. 3 was tried: a voice-like glide (−400 c/s) got through.
+     * A new note must be read in consecutive frames whose starts span at least this long
+     * before it's shown: ceil(span / hop) + 1 frames, rounded up so the real span is never
+     * shorter. A span, not a frame count, so it means the same at any hop. A click or tap
+     * only lands in frames overlapping it; the span also gives the steadiness check below
+     * enough pitch to see a glide. At hop 512, 85 ms let a −400 c/s glide through and
+     * 100 ms held, so 110 leaves margin. (On device this was tuned as 4 frames at hop 2048,
+     * a 128 ms span.)
      */
-    private val confirmFrames: Int = 4,
+    confirmSpanMillis: Int = 110,
     /**
      * Those frames must all stay within this many cents of the first one. A plucked string
      * is steady; voices and other background sounds glide, so they never confirm.
@@ -45,6 +61,12 @@ class TunerEngine(
      * weak fallback matches (confidence < 0.88), which are fine for sustaining a note.
      */
     private val newNoteMinConfidence: Double = 0.88,
+    /**
+     * A new note that's still being confirmed is reported as [Update.provisionalHz] once its
+     * frames span this long, so the UI can show the note name before the full confirm span.
+     * Only right after a pluck (inside the onset window). Null turns it off.
+     */
+    provisionalSpanMillis: Int? = 30,
 ) {
     /**
      * @property levelDb input level of this frame, dBFS.
@@ -52,6 +74,8 @@ class TunerEngine(
      * @property held true when the signal is gone (several frames with no pitch) and we're
      *   still showing the last one.
      * @property gateDb the level the noise gate currently opens at, dBFS.
+     * @property provisionalHz a new note that has just been plucked but isn't confirmed yet
+     *   (raw, unsmoothed). It may never confirm (a click, a voice), so show it tentatively.
      */
     data class Update(
         val levelDb: Double,
@@ -59,6 +83,7 @@ class TunerEngine(
         val confidence: Double,
         val held: Boolean,
         val gateDb: Double = Double.NaN,
+        val provisionalHz: Double? = null,
     )
 
     val sampleRate: Int get() = detector.sampleRate
@@ -67,11 +92,18 @@ class TunerEngine(
     private val holdFrames = millisToFrames(holdMillis, hop)
     private val onsetWindowFrames = millisToFrames(onsetWindowMillis, hop)
     private val maxContradictFrames = millisToFrames(maxContradictMillis, hop)
+    private val resetAfterMisses = millisToFrames(resetAfterMissesMillis, hop).coerceAtLeast(1)
+    private val onsetLookback = millisToFrames(onsetLookbackMillis, hop).coerceAtLeast(1)
+    private val confirmFrames =
+        ceil(confirmSpanMillis.toDouble() * detector.sampleRate / 1000 / hop).toInt() + 1
+    private val provisionalFrames = provisionalSpanMillis?.let {
+        ceil(it.toDouble() * detector.sampleRate / 1000 / hop).toInt() + 1
+    }
 
     private var lastPitch: Double? = null
     private var lastConfidence = 0.0
     private var missedFrames = 0
-    private val recentLevels = ArrayDeque<Double>(ONSET_LOOKBACK)
+    private val recentLevels = ArrayDeque<Double>(onsetLookback + 1)
     private var framesSinceOnset = 0
     private var contradictFrames = 0
     private var candidate: Double? = null
@@ -111,7 +143,7 @@ class TunerEngine(
             framesSinceOnset++
         }
         recentLevels.addLast(level)
-        if (recentLevels.size > ONSET_LOOKBACK) recentLevels.removeFirst()
+        if (recentLevels.size > onsetLookback) recentLevels.removeFirst()
 
         val result = if (gate.update(level)) detector.detect(frame) else null
 
@@ -146,11 +178,18 @@ class TunerEngine(
                     contradictFrames >= maxContradictFrames
                 if (!confirmed || !allowed) {
                     missedFrames = 0
+                    // Just plucked and steady for a short span: worth showing tentatively.
+                    // Not mid-decay (no pluck), where a different note is usually a misread.
+                    val provisional = f.takeIf {
+                        provisionalFrames != null && candidate != null &&
+                            candidateCount >= provisionalFrames &&
+                            framesSinceOnset <= onsetWindowFrames
+                    }
                     // Sound is present, so not "held": keep showing the current note as live.
                     return if (current != null) {
-                        Update(level, current, lastConfidence, held = false, gateDb = gate.openDb)
+                        Update(level, current, lastConfidence, held = false, gateDb = gate.openDb, provisionalHz = provisional)
                     } else {
-                        Update(level, null, 0.0, held = false, gateDb = gate.openDb)
+                        Update(level, null, 0.0, held = false, gateDb = gate.openDb, provisionalHz = provisional)
                     }
                 }
                 smoother.reset()
@@ -180,7 +219,4 @@ class TunerEngine(
         return Update(level, null, 0.0, held = false, gateDb = gate.openDb)
     }
 
-    private companion object {
-        const val ONSET_LOOKBACK = 3
-    }
 }

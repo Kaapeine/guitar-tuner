@@ -59,11 +59,25 @@ class NotesTest {
     }
 
     @Test
-    fun `all tunings have six strings, low to high`() {
-        for (t in Tunings.all) {
+    fun `guitar tunings have six strings, low to high`() {
+        for (t in Tunings.all.filter { it.instrument == Instrument.Guitar }) {
             assertEquals(6, t.strings.size, t.name)
             assertTrue(t.strings.zipWithNext().all { (a, b) -> a.midi < b.midi }, t.name)
             assertTrue(abs(t.strings.first().frequency() - 70) < 20, t.name)
         }
+    }
+
+    @Test
+    fun `bass tunings have four or five strings, low to high`() {
+        for (t in Tunings.all.filter { it.instrument == Instrument.Bass }) {
+            assertTrue(t.strings.size in 4..5, t.name)
+            assertTrue(t.strings.zipWithNext().all { (a, b) -> a.midi < b.midi }, t.name)
+        }
+    }
+
+    @Test
+    fun `ukulele tunings have four strings`() {
+        // Not low to high: standard ukulele is re-entrant (G4 sits above C4).
+        for (t in Tunings.all.filter { it.instrument == Instrument.Ukulele }) assertEquals(4, t.strings.size, t.name)
     }
 }

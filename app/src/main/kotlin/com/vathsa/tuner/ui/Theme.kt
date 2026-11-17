@@ -32,11 +32,11 @@ import androidx.compose.ui.graphics.Color
 
 // Monochrome: a background, two greys for surfaces, two for text. No hue anywhere;
 // state is shown with brightness and motion only.
-val Bg = Color(0xFF121212)
-val Surface1 = Color(0xFF1C1C1C)
-val Surface2 = Color(0xFF2A2A2A)
+val Bg = Color(0xFF0D0D0D)
+val Surface1 = Color(0xFF161616)
+val Surface2 = Color(0xFF222222)
 val TextHi = Color(0xFFEAEAEA)
-val TextLo = Color(0xFF8A8A8A)
+val TextLo = Color(0xFF7E7E7E)
 val Track = Surface2
 
 /**
@@ -72,46 +72,6 @@ fun tuneColor(cents: Double): Color {
     val t = ((abs(cents) - TUNE_GREEN_CENTS) / (TUNE_RED_CENTS - TUNE_GREEN_CENTS)).coerceIn(0.0, 1.0).toFloat()
     return Color.hsv(hue = 140f * (1f - t), saturation = 0.6f, value = 0.9f)
 }
-
-/**
- * Soundbrenner-style hardware button: a dark recessed socket (shaded top to bottom) with
- * a raised cap in the app's background colour sitting in it (soft shadow under the cap,
- * faint highlight on its top edge).
- * Apply to the cap's container; [content] goes on the cap.
- */
-@Composable
-fun SocketButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    socketRadius: Dp = 18.dp,
-    gap: Dp = 5.dp,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val socket = RoundedCornerShape(socketRadius)
-    val cap = RoundedCornerShape(socketRadius - gap)
-    Box(
-        modifier
-            .clip(socket)
-            // Recess: darkest at the top (in shadow), lighter toward the bottom lip.
-            .background(Brush.verticalGradient(listOf(SocketTop, SocketBottom)))
-            .innerShadow(socket, Shadow(radius = 5.dp, color = Color.Black.copy(alpha = 0.9f), offset = DpOffset(0.dp, 2.dp)))
-            .padding(gap),
-    ) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .dropShadow(cap, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = 0.7f), offset = DpOffset(0.dp, 3.dp)))
-                .clip(cap)
-                .background(Bg)
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)), cap)
-                .clickable(onClick = onClick),
-            content = content,
-        )
-    }
-}
-
-private val SocketTop = Color(0xFF020202)
-private val SocketBottom = Color(0xFF1E1E1E)
 
 /** Same as the background; the inner shadows alone carry the inset effect. */
 val InsetFill = Bg

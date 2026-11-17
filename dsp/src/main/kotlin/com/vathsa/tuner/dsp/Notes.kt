@@ -45,8 +45,16 @@ fun nearestNote(frequencyHz: Double, a4: Double = Note.A4_DEFAULT): NoteReading 
     return NoteReading(note, frequencyHz, target, cents(frequencyHz, target))
 }
 
-/** [flats]: spell this tuning's notes with flats (Eb Standard reads Eb Ab Db…, not D# G# C#…). */
-data class Tuning(val name: String, val strings: List<Note>, val flats: Boolean = false) {
+/**
+ * [flats]: spell this tuning's notes with flats (Eb Standard reads Eb Ab Db…, not D# G# C#…).
+ * [instrument] decides the pitch detector's search range while this tuning is selected.
+ */
+data class Tuning(
+    val name: String,
+    val strings: List<Note>,
+    val flats: Boolean = false,
+    val instrument: Instrument = Instrument.Guitar,
+) {
     /** Instrument mode: the closest string in this tuning, even if it's far off. */
     fun nearestString(frequencyHz: Double, a4: Double = Note.A4_DEFAULT): NoteReading =
         strings
@@ -55,8 +63,8 @@ data class Tuning(val name: String, val strings: List<Note>, val flats: Boolean 
 }
 
 object Tunings {
-    private fun tuning(name: String, notes: String, flats: Boolean = false) =
-        Tuning(name, notes.split(" ").map(Note::parse), flats)
+    private fun tuning(name: String, notes: String, flats: Boolean = false, instrument: Instrument = Instrument.Guitar) =
+        Tuning(name, notes.split(" ").map(Note::parse), flats, instrument)
 
     val Standard = tuning("Standard", "E2 A2 D3 G3 B3 E4")
     val DropD = tuning("Drop D", "D2 A2 D3 G3 B3 E4")
@@ -66,7 +74,21 @@ object Tunings {
     val Dadgad = tuning("DADGAD", "D2 A2 D3 G3 A3 D4")
     val OpenG = tuning("Open G", "D2 G2 D3 G3 B3 D4")
 
-    val all = listOf(Standard, DropD, EbStandard, CStandard, DropC, Dadgad, OpenG)
+    val BassStandard = tuning("Bass Standard", "E1 A1 D2 G2", instrument = Instrument.Bass)
+    val Bass5String = tuning("Bass 5-String", "B0 E1 A1 D2 G2", instrument = Instrument.Bass)
+    val BassDropD = tuning("Bass Drop D", "D1 A1 D2 G2", instrument = Instrument.Bass)
+    val BassEb = tuning("Bass Eb", "D#1 G#1 C#2 F#2", flats = true, instrument = Instrument.Bass)
+
+    /** Re-entrant: the G string is pitched above C, so the notes don't run low to high. */
+    val Ukulele = tuning("Ukulele", "G4 C4 E4 A4", instrument = Instrument.Ukulele)
+    val UkuleleLowG = tuning("Ukulele Low G", "G3 C4 E4 A4", instrument = Instrument.Ukulele)
+    val BaritoneUke = tuning("Baritone Uke", "D3 G3 B3 E4", instrument = Instrument.Ukulele)
+
+    val all = listOf(
+        Standard, DropD, EbStandard, CStandard, DropC, Dadgad, OpenG,
+        BassStandard, Bass5String, BassDropD, BassEb,
+        Ukulele, UkuleleLowG, BaritoneUke,
+    )
 
     fun byName(name: String): Tuning? = all.firstOrNull { it.name == name }
 }

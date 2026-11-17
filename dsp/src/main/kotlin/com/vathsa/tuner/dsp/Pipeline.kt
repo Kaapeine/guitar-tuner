@@ -1,6 +1,7 @@
 package com.vathsa.tuner.dsp
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -170,5 +171,28 @@ class PitchSmoother(
     fun reset() {
         history.clear()
         smoothed = null
+    }
+
+    companion object {
+        /**
+         * Same smoothing in time at any frame rate. The defaults reproduce the values tuned
+         * at hop 2048 / 48 kHz: a median over 5 frames and alpha 0.35.
+         *
+         * @param medianMillis median window length, truncated to whole frames.
+         * @param timeConstantMillis EMA time constant: alpha = 1 − e^(−frame period / τ).
+         */
+        fun forFrameRate(
+            framesPerSecond: Double,
+            medianMillis: Double = 240.0,
+            timeConstantMillis: Double = 99.04,
+            jumpCents: Double = 50.0,
+        ): PitchSmoother {
+            val frameMillis = 1000.0 / framesPerSecond
+            return PitchSmoother(
+                medianSize = (medianMillis / frameMillis).toInt().coerceAtLeast(1),
+                alpha = 1 - exp(-frameMillis / timeConstantMillis),
+                jumpCents = jumpCents,
+            )
+        }
     }
 }
