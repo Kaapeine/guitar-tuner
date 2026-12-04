@@ -86,6 +86,40 @@ object NativeEngine {
     /** The capture once complete, else null. */
     fun takeCalibrationCapture(): FloatArray? = nativeTakeCalibrationCapture()
 
+    /** Every stream runs at this rate; songs are stored at it (Engine::kSampleRate). */
+    const val SAMPLE_RATE = 48_000
+
+    /**
+     * Loads raw 16-bit stereo PCM at [SAMPLE_RATE] (see SongLibrary), paused at the start.
+     * Blocks while reading the file: call off the main thread. Returns frames, or null.
+     */
+    fun loadSong(path: String): Long? = nativeLoadSong(path).takeIf { it >= 0 }
+
+    fun unloadSong() = nativeUnloadSong()
+    fun setPlaying(playing: Boolean) = nativeSetPlaying(playing)
+    fun seek(frame: Long) = nativeSeek(frame)
+
+    /** Loops [a, b) while [on] (and b > a). */
+    fun setLoop(a: Long, b: Long, on: Boolean) = nativeSetLoop(a, b, on)
+    fun setTranspose(semitones: Float) = nativeSetTranspose(semitones)
+    fun setSongGain(gain: Float) = nativeSetSongGain(gain)
+
+    /**
+     * [readPos] is where the player reads the song; [heardPos] is what's leaving the speaker
+     * now (minus transpose processing and the stream's reported output latency).
+     */
+    data class PlayerState(val frames: Long, val playing: Boolean, val readPos: Long, val heardPos: Long)
+
+    fun playerState(): PlayerState = nativePlayerState().let { PlayerState(it[0], it[1] != 0L, it[2], it[3]) }
+
+    private external fun nativeLoadSong(path: String): Long
+    private external fun nativeUnloadSong()
+    private external fun nativeSetPlaying(playing: Boolean)
+    private external fun nativeSeek(frame: Long)
+    private external fun nativeSetLoop(a: Long, b: Long, on: Boolean)
+    private external fun nativeSetTranspose(semitones: Float)
+    private external fun nativeSetSongGain(gain: Float)
+    private external fun nativePlayerState(): LongArray
     private external fun nativeStart(inputPreset: Int, bufferBursts: Int): Int
     private external fun nativeStop()
     private external fun nativeIsRunning(): Boolean

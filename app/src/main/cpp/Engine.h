@@ -2,6 +2,8 @@
 
 #include <oboe/Oboe.h>
 
+#include "Player.h"
+
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -12,13 +14,16 @@
  * One full-duplex audio engine: a mono float input stream and a stereo float output stream at
  * the same sample rate, driven by the output stream's callback (oboe::FullDuplexStream reads
  * the input non-blockingly inside it). Everything that has to be sample-aligned with what's
- * playing (monitoring now; recording and song playback later) happens in onBothStreamsReady.
+ * playing (monitoring, song playback; recording next) happens in onBothStreamsReady.
  *
  * Threads: the public methods are called from Kotlin (any thread) and take mLock; the audio
  * callback never locks. They talk through atomics, plus the calibration hand-off below.
  */
 class Engine : public oboe::FullDuplexStream, public oboe::AudioStreamErrorCallback {
 public:
+    /** Every stream runs at this rate (Oboe converts if the device differs); songs are stored at it. */
+    static constexpr int32_t kSampleRate = 48000;
+
     struct Config {
         oboe::InputPreset inputPreset = oboe::InputPreset::VoiceRecognition;
         /** Output buffer size in bursts: lower is less latency, but more risk of glitches. */
@@ -61,6 +66,22 @@ public:
     /** The finished capture, or empty if still running (or none was started). */
     std::vector<float> takeCalibrationCapture();
 
+    /** Loads a raw 16-bit stereo PCM file at kSampleRate; returns its frames, or −1. Paused. */
+    int64_t loadSong(const std::string &path);
+    void unloadSong();
+
+    struct PlayerState {
+        int64_t frames = 0;
+        bool playing = false;
+        int64_t readPos = 0;
+        /** What's coming out of the speaker now: read head minus processing and output latency. */
+        int64_t heardPos = 0;
+    };
+    PlayerState playerState();
+
+    /** Transport and settings; safe from any thread. */
+    Player &player() { return mPlayer; }
+
     oboe::DataCallbackResult onBothStreamsReady(
         const void *inputData, int numInputFrames, void *outputData, int numOutputFrames) override;
 
@@ -76,6 +97,11 @@ private:
 
     oboe::Result openLocked(const Config &config);
     void closeLocked();
+    void swapSongLocked(Player::Song *song);
+    /** Frees songs the audio thread has let go of, or never picked up while stopped. */
+    void collectSongsLocked();
+
+    Player mPlayer;
 
     std::mutex mLock;
     Config mConfig;

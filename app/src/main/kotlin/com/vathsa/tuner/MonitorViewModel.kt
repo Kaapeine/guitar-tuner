@@ -65,6 +65,9 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<State> = _state.asStateFlow()
 
     private var poll: Job? = null
+
+    /** Whether this screen started the engine: other screens (practice) run it too. */
+    private var started = false
     private var calJob: Job? = null
 
     private fun defaultPreset() =
@@ -81,6 +84,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(running = false, error = "Couldn't start audio (Oboe error $err)") }
             return
         }
+        started = true
         _state.update { it.copy(running = true, error = null) }
         applyMonitor()
         poll?.cancel()
@@ -110,8 +114,11 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
+        if (!started) return
+        started = false
         poll?.cancel()
         calJob?.cancel()
+        NativeEngine.setMonitor(false, 0f)
         NativeEngine.stop()
         _state.update {
             it.copy(running = false, levelDb = MIN_DB, calibration = when (it.calibration) {

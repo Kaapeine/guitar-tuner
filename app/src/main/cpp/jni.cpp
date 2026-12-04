@@ -2,6 +2,8 @@
 
 #include <jni.h>
 
+#include <string>
+
 #include "Engine.h"
 
 namespace {
@@ -57,6 +59,57 @@ Java_com_vathsa_tuner_audio_NativeEngine_nativeTakeCalibrationCapture(JNIEnv *en
     if (c.empty()) return nullptr;
     jfloatArray a = env->NewFloatArray(static_cast<jsize>(c.size()));
     env->SetFloatArrayRegion(a, 0, static_cast<jsize>(c.size()), c.data());
+    return a;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeLoadSong(JNIEnv *env, jobject, jstring path) {
+    const char *p = env->GetStringUTFChars(path, nullptr);
+    const std::string s(p);
+    env->ReleaseStringUTFChars(path, p);
+    return engine().loadSong(s);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeUnloadSong(JNIEnv *, jobject) {
+    engine().unloadSong();
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetPlaying(JNIEnv *, jobject, jboolean playing) {
+    engine().player().playing.store(playing, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSeek(JNIEnv *, jobject, jlong frame) {
+    engine().player().seekTo.store(frame < 0 ? 0 : frame, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetLoop(JNIEnv *, jobject, jlong a, jlong b, jboolean on) {
+    auto &p = engine().player();
+    p.loopA.store(a, std::memory_order_relaxed);
+    p.loopB.store(b, std::memory_order_relaxed);
+    p.loopOn.store(on, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetTranspose(JNIEnv *, jobject, jfloat semitones) {
+    engine().player().transpose.store(semitones, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetSongGain(JNIEnv *, jobject, jfloat gain) {
+    engine().player().gain.store(gain, std::memory_order_relaxed);
+}
+
+/** [frames, playing, readPos, heardPos]. */
+JNIEXPORT jlongArray JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativePlayerState(JNIEnv *env, jobject) {
+    const Engine::PlayerState st = engine().playerState();
+    const jlong v[] = {st.frames, st.playing, st.readPos, st.heardPos};
+    jlongArray a = env->NewLongArray(4);
+    env->SetLongArrayRegion(a, 0, 4, v);
     return a;
 }
 

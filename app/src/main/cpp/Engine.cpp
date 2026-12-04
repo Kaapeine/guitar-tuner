@@ -3,7 +3,9 @@
 #include <android/log.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 #define LOG_TAG "TunerEngine"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -42,6 +44,8 @@ oboe::Result Engine::openLocked(const Config &config) {
         ->setSharingMode(oboe::SharingMode::Exclusive)
         ->setFormat(oboe::AudioFormat::Float)
         ->setChannelCount(oboe::ChannelCount::Stereo)
+        ->setSampleRate(kSampleRate)
+        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
         ->setUsage(oboe::Usage::Media)
         ->setContentType(oboe::ContentType::Music)
         ->setDataCallback(this)
@@ -83,6 +87,8 @@ oboe::Result Engine::openLocked(const Config &config) {
     setSharedInputStream(mIn);
     setSharedOutputStream(mOut);
     mAppliedGain = 0.f;
+    collectSongsLocked();
+    mPlayer.prepare(mOut->getSampleRate());
     r = start();
     if (r != oboe::Result::OK) {
         LOGW("Start failed: %s", oboe::convertToText(r));
@@ -112,6 +118,74 @@ void Engine::closeLocked() {
     mActiveCal = nullptr;
     delete mPendingCal.exchange(nullptr);
     delete mDoneCal.exchange(nullptr);
+    collectSongsLocked();
+}
+
+void Engine::collectSongsLocked() {
+    delete mPlayer.retired.exchange(nullptr, std::memory_order_acq_rel);
+    if (!mRunning) {
+        // No callback: a song it never picked up can be adopted here.
+        if (Player::Song *p = mPlayer.pending.exchange(nullptr, std::memory_order_acq_rel)) {
+            delete mPlayer.current;
+            mPlayer.resetForSong(p);
+        }
+    }
+}
+
+void Engine::swapSongLocked(Player::Song *song) {
+    mPlayer.playing.store(false, std::memory_order_relaxed);
+    collectSongsLocked();
+    if (!mRunning) {
+        delete mPlayer.current;
+        mPlayer.resetForSong(song);
+        return;
+    }
+    // Hand it to the audio thread and wait (briefly) for it to be picked up, so the old song
+    // can be freed here rather than on the audio thread.
+    delete mPlayer.pending.exchange(song, std::memory_order_acq_rel); // never picked up: safe
+    for (int i = 0; i < 250 && mPlayer.pending.load(std::memory_order_acquire); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    // The callback stores retired just after taking pending; give it a moment.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    delete mPlayer.retired.exchange(nullptr, std::memory_order_acq_rel);
+}
+
+int64_t Engine::loadSong(const std::string &path) {
+    Player::Song *song = Player::readSong(path);
+    if (!song) return -1;
+    const int64_t frames = song->frames;
+    std::lock_guard<std::mutex> lock(mLock);
+    swapSongLocked(song);
+    return frames;
+}
+
+void Engine::unloadSong() {
+    std::lock_guard<std::mutex> lock(mLock);
+    swapSongLocked(new Player::Song());
+}
+
+Engine::PlayerState Engine::playerState() {
+    std::lock_guard<std::mutex> lock(mLock);
+    PlayerState st;
+    st.frames = mPlayer.songFrames.load(std::memory_order_relaxed);
+    st.playing = mPlayer.playing.load(std::memory_order_relaxed);
+    st.readPos = mPlayer.readPos.load(std::memory_order_relaxed);
+    int64_t behind = mPlayer.processingLatency.load(std::memory_order_relaxed);
+    if (mOut) {
+        if (auto ms = mOut->calculateLatencyMillis()) {
+            behind += static_cast<int64_t>(ms.value() * mOut->getSampleRate() / 1000.0);
+        }
+    }
+    int64_t heard = st.readPos;
+    if (st.playing) {
+        heard -= behind;
+        // Just after a loop jump, what's heard is still the end of the loop.
+        const int64_t a = mPlayer.loopA.load(), b = mPlayer.loopB.load();
+        if (mPlayer.loopOn.load() && b > a && heard < a && st.readPos >= a) heard += b - a;
+    }
+    st.heardPos = std::clamp<int64_t>(heard, 0, st.frames);
+    return st;
 }
 
 bool Engine::onError(oboe::AudioStream *stream, oboe::Result error) {
@@ -192,20 +266,24 @@ oboe::DataCallbackResult Engine::onBothStreamsReady(
         return oboe::DataCallbackResult::Continue;
     }
 
+    mPlayer.render(out, numOutputFrames, ch);
+
     const float target = mMonitor.load(std::memory_order_relaxed)
                              ? mMonitorGain.load(std::memory_order_relaxed)
                              : 0.f;
-    if (target == 0.f && mAppliedGain == 0.f) return oboe::DataCallbackResult::Continue;
-
-    const int n = std::min(numInputFrames, numOutputFrames);
-    const float step = n > 0 ? (target - mAppliedGain) / static_cast<float>(n) : 0.f;
-    float g = mAppliedGain;
-    for (int i = 0; i < n; ++i) {
-        g += step;
-        const float s = std::clamp(in[i] * g, -1.f, 1.f);
-        for (int c = 0; c < ch; ++c) out[i * ch + c] = s;
+    if (target != 0.f || mAppliedGain != 0.f) {
+        const int n = std::min(numInputFrames, numOutputFrames);
+        const float step = n > 0 ? (target - mAppliedGain) / static_cast<float>(n) : 0.f;
+        float g = mAppliedGain;
+        for (int i = 0; i < n; ++i) {
+            g += step;
+            const float s = in[i] * g;
+            for (int c = 0; c < ch; ++c) out[i * ch + c] += s;
+        }
+        mAppliedGain = target;
     }
-    mAppliedGain = target;
+
+    for (int i = 0; i < numOutputFrames * ch; ++i) out[i] = std::clamp(out[i], -1.f, 1.f);
     return oboe::DataCallbackResult::Continue;
 }
 
