@@ -112,6 +112,35 @@ object NativeEngine {
 
     fun playerState(): PlayerState = nativePlayerState().let { PlayerState(it[0], it[1] != 0L, it[2], it[3]) }
 
+    /** Loads a recorded take (raw 16-bit mono) whose first frame sits at song frame [start]. */
+    fun loadTake(path: String, start: Long): Long? = nativeLoadTake(path, start).takeIf { it >= 0 }
+    fun unloadTake() = nativeUnloadTake()
+    fun setTakeGain(gain: Float) = nativeSetTakeGain(gain)
+
+    /** Why a take ended (Engine::RecEnd). */
+    enum class RecEnd { None, Jump, Stopped, Overflow }
+
+    /**
+     * Input frame j of the take was captured while song frame (startSong + j − L) was being
+     * heard, L being the round-trip latency in frames.
+     */
+    data class RecState(val armed: Boolean, val active: Boolean, val startSong: Long, val frames: Long, val end: RecEnd)
+
+    /** Arms recording: it starts with the next callback that plays the song. */
+    fun setRecordArmed(armed: Boolean) = nativeSetRecordArmed(armed)
+    fun recState(): RecState = nativeRecState().let {
+        RecState(it[0] != 0L, it[1] != 0L, it[2], it[3], RecEnd.entries.getOrElse(it[4].toInt()) { RecEnd.None })
+    }
+
+    /** Moves recorded frames into [dst]; returns how many. */
+    fun readRecorded(dst: FloatArray): Int = nativeReadRecorded(dst)
+
+    private external fun nativeLoadTake(path: String, start: Long): Long
+    private external fun nativeUnloadTake()
+    private external fun nativeSetTakeGain(gain: Float)
+    private external fun nativeSetRecordArmed(armed: Boolean)
+    private external fun nativeRecState(): LongArray
+    private external fun nativeReadRecorded(dst: FloatArray): Int
     private external fun nativeLoadSong(path: String): Long
     private external fun nativeUnloadSong()
     private external fun nativeSetPlaying(playing: Boolean)

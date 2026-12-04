@@ -34,6 +34,8 @@ import kotlin.math.roundToInt
  *    header; what the engine plays. ~11 MB per minute.
  *  - `peaks.f32`: max |sample| per [PEAK_FRAMES] frames, for drawing the waveform.
  *  - `meta.json`: title, artist, length.
+ *  - `take.pcm` + `take.json`: the user's latest recording (16-bit mono PCM at the engine rate)
+ *    and where it sits in the song.
  */
 class SongLibrary private constructor(private val context: Context) {
     data class Song(
@@ -45,6 +47,19 @@ class SongLibrary private constructor(private val context: Context) {
     ) {
         val seconds get() = frames.toDouble() / NativeEngine.SAMPLE_RATE
     }
+
+    /**
+     * A recording. Take frame k lines up with song frame [start] + k ([start] can be negative:
+     * the first [latencyFrames] of input were captured before the song frame recording began
+     * at was heard). [calibrated] says whether [latencyFrames] was measured or only estimated.
+     */
+    data class Take(
+        val start: Long,
+        val frames: Long,
+        val latencyFrames: Int,
+        val calibrated: Boolean,
+        val recordedAt: Long,
+    )
 
     private val root = File(context.filesDir, "songs").apply { mkdirs() }
 
@@ -58,6 +73,37 @@ class SongLibrary private constructor(private val context: Context) {
         val bytes = File(dir(song.id), "peaks.f32").takeIf { it.exists() }?.readBytes() ?: return FloatArray(0)
         val fb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         return FloatArray(fb.remaining()).also { fb.get(it) }
+    }
+
+    fun takeFile(song: Song) = File(dir(song.id), "take.pcm")
+
+    /** Where a recording in progress is written; renamed to [takeFile] when it's kept. */
+    fun takeTempFile(song: Song) = File(dir(song.id), "take.recording.pcm")
+
+    fun take(song: Song): Take? = runCatching {
+        val o = JSONObject(File(dir(song.id), "take.json").readText())
+        Take(o.getLong("start"), o.getLong("frames"), o.getInt("latency"), o.getBoolean("calibrated"), o.getLong("at"))
+    }.getOrNull()?.takeIf { takeFile(song).exists() }
+
+    /** Keeps the just-recorded temp file as the song's take. */
+    fun saveTake(song: Song, take: Take) {
+        val tmp = takeTempFile(song)
+        check(tmp.renameTo(takeFile(song))) { "Couldn't save the recording" }
+        File(dir(song.id), "take.json").writeText(
+            JSONObject()
+                .put("start", take.start)
+                .put("frames", take.frames)
+                .put("latency", take.latencyFrames)
+                .put("calibrated", take.calibrated)
+                .put("at", take.recordedAt)
+                .toString(),
+        )
+    }
+
+    fun deleteTake(song: Song) {
+        File(dir(song.id), "take.json").delete()
+        takeFile(song).delete()
+        takeTempFile(song).delete()
     }
 
     fun delete(song: Song) {

@@ -30,6 +30,25 @@ Player::Song *Player::readSong(const std::string &path) {
     return s;
 }
 
+Player::Take *Player::readTake(const std::string &path, int64_t start) {
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f) return nullptr;
+    std::fseek(f, 0, SEEK_END);
+    const long bytes = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    auto *t = new Take();
+    t->start = start;
+    t->frames = bytes > 0 ? bytes / 2 : 0;
+    t->pcm.resize(static_cast<size_t>(t->frames));
+    const size_t got = t->frames ? std::fread(t->pcm.data(), 2, t->pcm.size(), f) : 0;
+    std::fclose(f);
+    if (got != t->pcm.size()) {
+        delete t;
+        return nullptr;
+    }
+    return t;
+}
+
 void Player::prepare(int32_t sampleRate) {
     // splitComputation spreads each STFT block's work over several callbacks, so no single
     // callback takes a CPU spike, at the cost of one more interval of latency.
@@ -40,6 +59,7 @@ void Player::prepare(int32_t sampleRate) {
     mOutR.assign(kMaxBlock, 0.f);
     mPreL.assign(static_cast<size_t>(mStretch.seekLength()), 0.f);
     mPreR.assign(static_cast<size_t>(mStretch.seekLength()), 0.f);
+    mPosLog.assign(kMaxBlock, -1);
     mStretching = false;
     mAppliedSemitones = 0.f;
     mNeedPreroll = true;
@@ -61,12 +81,17 @@ bool Player::readAdvance(float *l, float *r, int n) {
     const bool loop = loopOn.load(std::memory_order_relaxed) && b > a;
     bool ended = false;
     for (int i = 0; i < n; ++i) {
-        if (loop && (mPos >= b || mPos < a)) mPos = a;
+        if (loop && (mPos >= b || mPos < a)) {
+            if (mPos != a) jumped = true;
+            mPos = a;
+        }
         if (mPos >= s->frames) {
             l[i] = r[i] = 0.f;
+            mPosLog[i] = -1;
             ended = true;
             continue;
         }
+        mPosLog[i] = mPos;
         const size_t k = static_cast<size_t>(mPos) * 2;
         l[i] = s->pcm[k] * kScale;
         r[i] = s->pcm[k + 1] * kScale;
@@ -88,15 +113,27 @@ void Player::readBehind(float *l, float *r, int n) {
     }
 }
 
-void Player::render(float *out, int numFrames, int channels) {
-    // Adopt a newly loaded song; the old one goes to retired for the engine to free. Only one
-    // old song can wait there, so don't adopt until the last one was freed.
+void Player::adopt() {
+    // Adopt a newly loaded song or take; the old one goes to retired for the engine to free.
+    // Only one old one can wait there, so don't adopt until the last one was freed.
     if (!retired.load(std::memory_order_acquire)) {
         if (Song *next = pending.exchange(nullptr, std::memory_order_acq_rel)) {
             retired.store(current, std::memory_order_release);
             resetForSong(next);
         }
     }
+    if (!retiredTake.load(std::memory_order_acquire)) {
+        if (Take *next = pendingTake.exchange(nullptr, std::memory_order_acq_rel)) {
+            retiredTake.store(currentTake, std::memory_order_release);
+            currentTake = next;
+        }
+    }
+}
+
+void Player::render(float *out, int numFrames, int channels) {
+    renderedPlaying = false;
+    jumped = false;
+    adopt();
     Song *s = current;
     if (!s || !mPrepared) return;
 
@@ -104,6 +141,7 @@ void Player::render(float *out, int numFrames, int channels) {
     if (seek >= 0) {
         mPos = std::clamp<int64_t>(seek, 0, s->frames);
         mNeedPreroll = true;
+        jumped = true;
     }
 
     const float semis = transpose.load(std::memory_order_relaxed);
@@ -117,8 +155,8 @@ void Player::render(float *out, int numFrames, int channels) {
         mStretch.setTransposeSemitones(semis);
         mAppliedSemitones = semis;
     }
-    processingLatency.store(stretch ? mStretch.inputLatency() + mStretch.outputLatency() : 0,
-                            std::memory_order_relaxed);
+    const int32_t latency = stretch ? mStretch.inputLatency() + mStretch.outputLatency() : 0;
+    processingLatency.store(latency, std::memory_order_relaxed);
 
     if (!playing.load(std::memory_order_relaxed)) {
         readPos.store(mPos, std::memory_order_relaxed);
@@ -135,7 +173,11 @@ void Player::render(float *out, int numFrames, int channels) {
     }
     mNeedPreroll = false;
 
+    renderedPlaying = true;
+    outputStart = mPos - latency;
     const float g = gain.load(std::memory_order_relaxed);
+    const Take *take = takeMuted.load(std::memory_order_relaxed) ? nullptr : currentTake;
+    const float tg = takeGain.load(std::memory_order_relaxed);
     bool ended = false;
     for (int done = 0; done < numFrames;) {
         const int n = std::min(kMaxBlock, numFrames - done);
@@ -157,6 +199,17 @@ void Player::render(float *out, int numFrames, int channels) {
             }
         } else {
             for (int i = 0; i < n; ++i) o[i] += 0.5f * (l[i] + r[i]) * g;
+        }
+        if (take && take->frames > 0 && tg > 0.f) {
+            // The take follows the song frame being heard: with transpose on, that's the
+            // frame read [latency] frames ago (a loop jump inside that window is off briefly).
+            for (int i = 0; i < n; ++i) {
+                if (mPosLog[i] < 0) continue;
+                const int64_t k = mPosLog[i] - latency - take->start;
+                if (k < 0 || k >= take->frames) continue;
+                const float v = take->pcm[static_cast<size_t>(k)] * kScale * tg;
+                for (int c = 0; c < channels; ++c) o[i * channels + c] += v;
+            }
         }
         done += n;
     }

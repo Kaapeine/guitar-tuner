@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -146,7 +147,17 @@ fun PracticePlayerScreen(
     onToggleLoop: () -> Unit,
     onClearLoop: () -> Unit,
     onTranspose: (Int) -> Unit,
+    onRecord: () -> Unit,
+    onDeleteTake: () -> Unit,
+    onHearTake: (Boolean) -> Unit,
+    onTakeDb: (Float) -> Unit,
+    onSongDb: (Float) -> Unit,
+    onMonitor: (Boolean) -> Unit,
+    onMonitorDb: (Float) -> Unit,
+    onMeasure: () -> Unit,
+    onDismissMessage: () -> Unit,
 ) {
+    var confirmDeleteTake by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)
             .verticalScroll(rememberScrollState()),
@@ -163,15 +174,73 @@ fun PracticePlayerScreen(
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            Modifier.fillMaxWidth().padding(top = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PillButton("−5 s", enabled = player.loaded) { onSkip(-5) }
+            PillButton("−5 s", enabled = player.loaded && !player.recording) { onSkip(-5) }
             PillButton(if (player.playing) "Pause" else "Play", primary = true, enabled = player.loaded, onClick = onTogglePlay)
-            PillButton("+5 s", enabled = player.loaded) { onSkip(5) }
+            PillButton("+5 s", enabled = player.loaded && !player.recording) { onSkip(5) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.Center) {
+            PillButton(
+                if (player.recording) "● Stop recording  ${time(player.recorded)}" else "● Record",
+                primary = player.recording,
+                enabled = player.loaded && !player.measuring,
+                onClick = onRecord,
+            )
         }
         if (!player.loaded) Text("Loading…", color = TextLo, fontSize = 14.sp)
+        player.message?.let { msg ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(msg, color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismissMessage) { Text("OK", color = TextLo) }
+            }
+        }
+
+        SectionLabel("Your take")
+        Card {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val take = player.take
+                if (take == null) {
+                    Text(
+                        "Press Record and play or sing along. Your take is lined up with the song, so you can play it back together.",
+                        color = TextLo,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${time(take.frames)} from ${time(take.start.coerceAtLeast(0))}",
+                            color = TextHi,
+                            fontSize = 16.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { confirmDeleteTake = true }, enabled = !player.recording) {
+                            Text("Delete", color = TextLo)
+                        }
+                    }
+                    SwitchRow("Play my take", null, player.hearTake, onHearTake)
+                    DbSlider("Take", player.takeDb, onTakeDb)
+                }
+                DbSlider("Song", player.songDb, onSongDb)
+            }
+        }
+
+        SectionLabel("Hear yourself")
+        Card {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SwitchRow(
+                    "Monitor the mic",
+                    if (player.monitorBlocked) "Plug in wired or USB headphones: through the speaker it would feed back"
+                    else "Wired or USB headphones. Bluetooth adds too much delay",
+                    player.monitor,
+                    onMonitor,
+                )
+                DbSlider("Level", player.monitorDb, onMonitorDb)
+            }
+        }
 
         SectionLabel("Loop")
         Card {
@@ -221,7 +290,66 @@ fun PracticePlayerScreen(
                 StepButton("+", enabled = player.transpose < PracticeViewModel.MAX_TRANSPOSE) { onTranspose(player.transpose + 1) }
             }
         }
+        SectionLabel("Timing")
+        Card {
+            Column(Modifier.padding(16.dp)) {
+                val t = player.timing
+                Text(
+                    when {
+                        t == null -> "Waiting for audio…"
+                        t.calibrated -> "Measured: %.1f ms on %s".format(t.ms, t.route)
+                        else -> "Estimated: %.1f ms on %s (not measured)".format(t.ms, t.route)
+                    },
+                    color = TextHi,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    "Recordings are shifted back by this round trip so they line up with the song. " +
+                        "Measure once per output (speaker, each pair of headphones): it plays three chirps. " +
+                        "For headphones, hold an earcup to the phone's mic.",
+                    color = TextLo,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                )
+                PillButton(
+                    if (player.measuring) "Listening…" else "Measure",
+                    enabled = !player.measuring && !player.recording && t != null,
+                    onClick = onMeasure,
+                )
+            }
+        }
         Spacer(Modifier.height(32.dp))
+    }
+    if (confirmDeleteTake) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteTake = false },
+            containerColor = Surface1,
+            title = { Text("Delete your take?", color = TextHi) },
+            confirmButton = {
+                TextButton(onClick = { onDeleteTake(); confirmDeleteTake = false }) { Text("Delete", color = TextHi) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteTake = false }) { Text("Cancel", color = TextLo) } },
+        )
+    }
+}
+
+/** A labelled volume slider, −30 to +6 dB. */
+@Composable
+private fun DbSlider(label: String, db: Float, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        Text(label, fontSize = 14.sp, color = TextLo, modifier = Modifier.width(56.dp))
+        androidx.compose.material3.Slider(
+            value = db,
+            onValueChange = onChange,
+            valueRange = -30f..6f,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = TextHi,
+                activeTrackColor = TextHi,
+                inactiveTrackColor = Surface2,
+            ),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+        Text("%+.0f dB".format(db), fontSize = 13.sp, color = TextHi, modifier = Modifier.width(52.dp))
     }
 }
 
@@ -275,6 +403,12 @@ private fun Waveform(player: PracticeViewModel.Player, onSeek: (Long) -> Unit, m
                     size = Size(bar, bh),
                 )
             }
+        }
+        // The take, as a thin bar under the waveform.
+        player.take?.let { t ->
+            val x0 = xOf(t.start.coerceAtLeast(0))
+            val x1 = xOf((t.start + t.frames).coerceAtMost(frames))
+            drawRect(TextHi.copy(alpha = 0.5f), topLeft = Offset(x0, h - 3.dp.toPx()), size = Size(x1 - x0, 3.dp.toPx()))
         }
         if (a != null) drawLine(TextHi.copy(alpha = 0.6f), Offset(xOf(a), 0f), Offset(xOf(a), h), 1.dp.toPx())
         if (b != null) drawLine(TextHi.copy(alpha = 0.6f), Offset(xOf(b), 0f), Offset(xOf(b), h), 1.dp.toPx())

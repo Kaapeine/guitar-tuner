@@ -9,7 +9,8 @@
 
 /**
  * Plays one song (16-bit stereo PCM at the engine's rate, decoded and resampled in Kotlin) into
- * the engine's output, with seek, an A–B loop and transpose.
+ * the engine's output, with seek, an A–B loop and transpose; and the user's recorded take
+ * (mono), lined up with the song by song frame.
  *
  * Transpose runs the song through Signalsmith Stretch at a 1:1 time ratio. Within ±0.01
  * semitones the stretcher is bypassed (cleaner and cheaper); switching in or out of it is a
@@ -26,8 +27,16 @@ public:
         int64_t frames = 0;
     };
 
+    /** A recording: take frame k sits at song frame [start] + k. Never transposed. */
+    struct Take {
+        std::vector<int16_t> pcm; // mono
+        int64_t start = 0;
+        int64_t frames = 0;
+    };
+
     /** Reads a raw PCM file; nullptr if it can't be read. */
     static Song *readSong(const std::string &path);
+    static Take *readTake(const std::string &path, int64_t start);
 
     /** Allocates the stretcher and buffers. Not on the audio thread; not while it runs. */
     void prepare(int32_t sampleRate);
@@ -41,6 +50,14 @@ public:
     std::atomic<Song *> retired{nullptr};
     /** Only touched by the audio thread, or by the engine while the stream is stopped. */
     Song *current = nullptr;
+
+    // Same hand-off for the take.
+    std::atomic<Take *> pendingTake{nullptr};
+    std::atomic<Take *> retiredTake{nullptr};
+    Take *currentTake = nullptr;
+    std::atomic<float> takeGain{1.f};
+    /** Silences the take (while recording a new one) without unloading it. */
+    std::atomic<bool> takeMuted{false};
 
     std::atomic<bool> playing{false};
     std::atomic<int64_t> seekTo{-1};
@@ -59,6 +76,14 @@ public:
     /** Called after adopting a new song (audio thread) or swapping directly (engine). */
     void resetForSong(Song *song);
 
+    // Set by render for the engine's recorder, read on the audio thread right after it.
+    /** Whether this callback played the song. */
+    bool renderedPlaying = false;
+    /** The song frame that this callback's first output frame carries (after transpose delay). */
+    int64_t outputStart = 0;
+    /** A seek or loop jump happened during this callback. */
+    bool jumped = false;
+
 private:
     static constexpr int kMaxBlock = 1024;
 
@@ -67,6 +92,9 @@ private:
     /** The [n] frames just before the read head, without moving it (stretcher pre-roll). */
     void readBehind(float *l, float *r, int n);
 
+    /** Adopts pending songs and takes. Audio thread. */
+    void adopt();
+
     signalsmith::stretch::SignalsmithStretch<float> mStretch;
     bool mPrepared = false;
     bool mStretching = false;
@@ -74,4 +102,6 @@ private:
     float mAppliedSemitones = 0.f;
     int64_t mPos = 0;
     std::vector<float> mInL, mInR, mOutL, mOutR, mPreL, mPreR;
+    /** Song frame of each frame read this block; −1 past the end. */
+    std::vector<int64_t> mPosLog;
 };

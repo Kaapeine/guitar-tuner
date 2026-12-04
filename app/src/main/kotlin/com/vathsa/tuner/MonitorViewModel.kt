@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.vathsa.tuner.audio.AudioRoutes
 import com.vathsa.tuner.audio.NativeEngine
 import com.vathsa.tuner.dsp.LatencyCalibration
 import com.vathsa.tuner.settings.LatencyStore
@@ -46,8 +47,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         val monitor: Boolean = false,
         val gainDb: Float = 0f,
         val info: NativeEngine.Info? = null,
-        val outRoute: Route? = null,
-        val inRoute: Route? = null,
+        val outRoute: AudioRoutes.Device? = null,
+        val inRoute: AudioRoutes.Device? = null,
         /** Input peak in dBFS, with a slow fall so the meter is readable. */
         val levelDb: Float = MIN_DB,
         val calibration: Calibration = Calibration.Idle,
@@ -55,11 +56,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         val saved: List<LatencyStore.Entry> = emptyList(),
     ) {
         /** Monitoring through the phone's own speaker just feeds back into the mic. */
-        val monitorBlocked get() = outRoute?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val monitorBlocked get() = AudioRoutes.isSpeaker(outRoute)
     }
-
-    /** [name] is the kind of device for display; [product] tells same-type devices apart. */
-    data class Route(val type: Int, val name: String, val product: String)
 
     private val _state = MutableStateFlow(State(preset = defaultPreset()))
     val state: StateFlow<State> = _state.asStateFlow()
@@ -100,8 +98,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                     val next = it.copy(
                         running = NativeEngine.running,
                         info = info,
-                        outRoute = route(info.outDeviceId, AudioManager.GET_DEVICES_OUTPUTS),
-                        inRoute = route(info.inDeviceId, AudioManager.GET_DEVICES_INPUTS),
+                        outRoute = AudioRoutes.device(audioManager, info.outDeviceId, output = true),
+                        inRoute = AudioRoutes.device(audioManager, info.inDeviceId, output = false),
                         levelDb = level,
                     )
                     next.copy(saved = savedFor(storeRoute(next)))
@@ -166,24 +164,11 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         calJob?.cancel()
         calJob = viewModelScope.launch {
             _state.update { it.copy(calibration = Calibration.Running) }
-            val plan = LatencyCalibration.plan(info.sampleRate)
-            if (!NativeEngine.startCalibration(plan.stimulus, plan.captureFrames)) {
-                _state.update { it.copy(calibration = Calibration.Failed("Engine isn't running")) }
+            val result = AudioRoutes.measure(info.sampleRate)
+            if (result == null) {
+                _state.update { it.copy(calibration = Calibration.Failed("The engine stopped before the recording finished")) }
                 return@launch
             }
-            val timeoutMs = plan.captureFrames * 1000L / plan.sampleRate + 3_000
-            var waited = 0L
-            var capture: FloatArray? = null
-            while (capture == null && waited < timeoutMs) {
-                delay(POLL_MS)
-                waited += POLL_MS
-                capture = NativeEngine.takeCalibrationCapture()
-            }
-            if (capture == null) {
-                _state.update { it.copy(calibration = Calibration.Failed("Timed out waiting for the recording")) }
-                return@launch
-            }
-            val result = withContext(Dispatchers.Default) { LatencyCalibration.estimate(capture, plan) }
             val s = _state.value
             val route = "${s.outRoute?.name ?: "?"} → ${s.inRoute?.name ?: "?"}"
             val key = storeRoute(s)
@@ -195,20 +180,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun route(id: Int, flag: Int): Route? {
-        val d = audioManager.getDevices(flag).firstOrNull { it.id == id } ?: return null
-        return Route(d.type, typeName(d.type), d.productName?.toString().orEmpty())
-    }
-
-    /** The store's key for what's running now; null until both devices and the rate are known. */
-    private fun storeRoute(s: State): LatencyStore.Route? {
-        val info = s.info?.takeIf { it.sampleRate > 0 } ?: return null
-        val out = s.outRoute ?: return null
-        val inp = s.inRoute ?: return null
-        return LatencyStore.Route(
-            out.type, out.product, inp.type, inp.product, info.sampleRate, info.inputPreset, s.bufferBursts,
-        )
-    }
+    private fun storeRoute(s: State) = AudioRoutes.key(s.outRoute, s.inRoute, s.info, s.bufferBursts)
 
     // The poll asks every 50 ms; only re-read the store when the route changes.
     private var cachedKey: LatencyStore.Route? = null
@@ -230,19 +202,5 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val MIN_DB = -60f
         const val POLL_MS = 50L
-
-        fun typeName(type: Int) = when (type) {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
-            AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone mic"
-            AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
-            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
-            AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB accessory"
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth"
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth (call)"
-            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "Bluetooth LE"
-            else -> "Device type $type"
-        }
     }
 }

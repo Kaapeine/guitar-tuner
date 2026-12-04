@@ -82,6 +82,31 @@ public:
     /** Transport and settings; safe from any thread. */
     Player &player() { return mPlayer; }
 
+    /** Loads a raw 16-bit mono take whose frame 0 sits at song frame [start]; −1 on failure. */
+    int64_t loadTake(const std::string &path, int64_t start);
+    void unloadTake();
+
+    /**
+     * Recording. While armed, the first callback that plays the song starts the take: from
+     * then on every input frame goes into a ring buffer that Kotlin drains ([readRecorded]).
+     * Input frame j of the take was captured while song frame (startSong + j − L) was being
+     * heard, L being the measured round-trip latency; Kotlin applies L.
+     *
+     * The take ends when disarmed, or by itself when the song stops or jumps (seek, loop).
+     */
+    enum class RecEnd : int32_t { None = 0, Jump = 1, Stopped = 2, Overflow = 3 };
+    struct RecState {
+        bool armed = false;
+        bool active = false;
+        int64_t startSong = 0;
+        int64_t frames = 0;
+        RecEnd end = RecEnd::None;
+    };
+    void setRecordArmed(bool armed);
+    RecState recState();
+    /** Moves up to [max] recorded frames into [dst]; returns how many. */
+    int32_t readRecorded(float *dst, int32_t max);
+
     oboe::DataCallbackResult onBothStreamsReady(
         const void *inputData, int numInputFrames, void *outputData, int numOutputFrames) override;
 
@@ -102,6 +127,21 @@ private:
     void collectSongsLocked();
 
     Player mPlayer;
+
+    /** Audio thread: the recording half of the callback. */
+    void record(const float *in, int numInputFrames);
+    void endRecording(RecEnd why);
+
+    // Single-producer (audio thread) single-consumer (Kotlin) ring of mono input frames.
+    static constexpr size_t kRecRing = 8 * kSampleRate; // 8 s of slack for a slow drain
+    std::vector<float> mRecRing;
+    std::atomic<uint64_t> mRecWrite{0};
+    std::atomic<uint64_t> mRecRead{0};
+    std::atomic<bool> mRecArmed{false};
+    std::atomic<bool> mRecActive{false};
+    std::atomic<int64_t> mRecStartSong{0};
+    std::atomic<int64_t> mRecFrames{0};
+    std::atomic<int32_t> mRecEnd{0};
 
     std::mutex mLock;
     Config mConfig;

@@ -7,8 +7,11 @@ import android.media.AudioManager
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.vathsa.tuner.audio.AudioRoutes
 import com.vathsa.tuner.audio.NativeEngine
 import com.vathsa.tuner.audio.SongLibrary
+import com.vathsa.tuner.dsp.LatencyCalibration
+import com.vathsa.tuner.settings.LatencyStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,17 +23,30 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
- * Song practice: the library (import, delete) and the player (transport, A–B loop, transpose)
- * on the native engine. The engine runs only while the practice screen is showing ([enter] /
- * [leave]); the loaded song stays loaded across that.
+ * Song practice: the library (import, delete) and the player (transport, A–B loop, transpose,
+ * recording a take lined up with the song, hearing yourself) on the native engine. The engine
+ * runs only while the practice screen is showing ([enter] / [leave]); the loaded song stays
+ * loaded across that.
  */
 class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     val library = SongLibrary.get(app)
     private val audioManager = app.getSystemService(AudioManager::class.java)
+    private val latencies = LatencyStore.get(app)
 
     data class Import(val progress: Float? = null, val error: String? = null)
+
+    /** The round trip used to line takes up: measured on this route, or Android's estimate. */
+    data class Timing(val frames: Int, val calibrated: Boolean, val route: String) {
+        val ms get() = frames * 1000.0 / NativeEngine.SAMPLE_RATE
+    }
 
     data class Player(
         val song: SongLibrary.Song,
@@ -43,9 +59,24 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         val loopB: Long? = null,
         val loopOn: Boolean = false,
         val transpose: Int = 0,
+        val recording: Boolean = false,
+        /** Frames recorded so far in the take being recorded. */
+        val recorded: Long = 0,
+        val take: SongLibrary.Take? = null,
+        val hearTake: Boolean = true,
+        val takeDb: Float = 0f,
+        val songDb: Float = 0f,
+        val monitor: Boolean = false,
+        val monitorDb: Float = 0f,
+        val output: AudioRoutes.Device? = null,
+        val timing: Timing? = null,
+        val measuring: Boolean = false,
+        /** One-off note for the user (why a take ended, a failed measurement). */
+        val message: String? = null,
     ) {
         val frames get() = song.frames
         val loopReady get() = loopA != null && loopB != null && loopB > loopA
+        val monitorBlocked get() = AudioRoutes.isSpeaker(output)
     }
 
     private val _import = MutableStateFlow(Import())
@@ -57,6 +88,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     private var engineStarted = false
     private var poll: Job? = null
     private var importJob: Job? = null
+    private var recJob: Job? = null
     private var holdsFocus = false
 
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -114,14 +146,18 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             NativeEngine.InputPreset.VoiceRecognition
         }
-        engineStarted = NativeEngine.start(preset, bufferBursts = 2) == null
-        if (engineStarted) startPolling()
+        engineStarted = NativeEngine.start(preset, BUFFER_BURSTS) == null
+        if (engineStarted) {
+            applyMix()
+            startPolling()
+        }
     }
 
     /** Leaving the screen or the app: pause and release the audio devices. */
     fun leave() {
         if (!engineStarted) return
         pause()
+        NativeEngine.setMonitor(false, 0f)
         poll?.cancel()
         NativeEngine.stop()
         engineStarted = false
@@ -132,21 +168,32 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     fun open(song: SongLibrary.Song) {
         if (_player.value?.song?.id == song.id) return
         pause()
-        _player.value = Player(song, library.peaks(song))
+        _player.value = Player(song, library.peaks(song), take = library.take(song))
         viewModelScope.launch {
-            val frames = withContext(Dispatchers.IO) { NativeEngine.loadSong(library.pcmFile(song).path) }
+            val frames = withContext(Dispatchers.IO) {
+                val f = NativeEngine.loadSong(library.pcmFile(song).path)
+                val take = library.take(song)
+                if (take != null) NativeEngine.loadTake(library.takeFile(song).path, take.start) else NativeEngine.unloadTake()
+                f
+            }
             if (_player.value?.song?.id != song.id) return@launch
             NativeEngine.setLoop(0, 0, false)
             NativeEngine.setTranspose(0f)
             _player.update { it?.copy(loaded = frames != null) }
+            applyMix()
         }
     }
 
     /** Back to the library. The song is unloaded. */
     fun close() {
+        stopRecording()
         pause()
+        NativeEngine.setMonitor(false, 0f)
         _player.value = null
-        viewModelScope.launch(Dispatchers.IO) { NativeEngine.unloadSong() }
+        viewModelScope.launch(Dispatchers.IO) {
+            NativeEngine.unloadTake()
+            NativeEngine.unloadSong()
+        }
     }
 
     fun togglePlay() {
@@ -154,17 +201,18 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         if (p.playing) pause() else play()
     }
 
-    private fun play() {
-        val p = _player.value ?: return
-        if (!p.loaded || !engineStarted) return
+    private fun play(): Boolean {
+        val p = _player.value ?: return false
+        if (!p.loaded || !engineStarted) return false
         if (!holdsFocus) {
-            if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+            if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
             holdsFocus = true
         }
         // At the end (and not looping), start again from the top.
         if (!p.loopOn && NativeEngine.playerState().readPos >= p.frames) NativeEngine.seek(0)
         NativeEngine.setPlaying(true)
         _player.update { it?.copy(playing = true) }
+        return true
     }
 
     fun pause() {
@@ -217,9 +265,195 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         _player.update { it?.copy(transpose = st) }
     }
 
+    // --- Mix and monitoring ---
+
+    fun setSongDb(db: Float) {
+        _player.update { it?.copy(songDb = db) }
+        applyMix()
+    }
+
+    fun setTakeDb(db: Float) {
+        _player.update { it?.copy(takeDb = db) }
+        applyMix()
+    }
+
+    fun setHearTake(on: Boolean) {
+        _player.update { it?.copy(hearTake = on) }
+        applyMix()
+    }
+
+    fun setMonitor(on: Boolean) {
+        _player.update { it?.copy(monitor = on && !it.monitorBlocked) }
+        applyMix()
+    }
+
+    fun setMonitorDb(db: Float) {
+        _player.update { it?.copy(monitorDb = db) }
+        applyMix()
+    }
+
+    private fun applyMix() {
+        val p = _player.value
+        fun gain(db: Float) = 10f.pow(db / 20f)
+        NativeEngine.setSongGain(gain(p?.songDb ?: 0f))
+        NativeEngine.setTakeGain(if (p?.hearTake != false) gain(p?.takeDb ?: 0f) else 0f)
+        NativeEngine.setMonitor(p?.monitor == true, gain(p?.monitorDb ?: 0f))
+    }
+
+    fun dismissMessage() = _player.update { it?.copy(message = null) }
+
+    // --- Timing ---
+
+    /** Measures the round trip on the current route (chirps through the output) and saves it. */
+    fun measureLatency() {
+        val p = _player.value ?: return
+        if (!engineStarted || p.measuring || p.recording) return
+        pause()
+        viewModelScope.launch {
+            _player.update { it?.copy(measuring = true, message = null) }
+            val info = NativeEngine.info()
+            val result = AudioRoutes.measure(info.sampleRate)
+            val key = AudioRoutes.key(audioManager, info, BUFFER_BURSTS)
+            val message = when {
+                result is LatencyCalibration.Result.Measured && key != null -> {
+                    latencies.add(key, LatencyStore.Entry(result.lagFrames, result.sampleRate, System.currentTimeMillis()))
+                    null
+                }
+                result is LatencyCalibration.Result.Measured -> "Couldn't tell which devices are in use; not saved"
+                result is LatencyCalibration.Result.NotHeard -> "Didn't hear the test sound. Turn the volume up and try again"
+                result is LatencyCalibration.Result.Inconsistent -> "The test sounds disagreed (echo or noise?). Try again somewhere quieter"
+                else -> "The measurement didn't finish"
+            }
+            _player.update { it?.copy(measuring = false, message = message, timing = timing()) }
+        }
+    }
+
+    /** The latency to line takes up with, for the route the engine is on now. */
+    private fun timing(): Timing? {
+        val info = NativeEngine.info().takeIf { it.sampleRate > 0 } ?: return null
+        val out = AudioRoutes.device(audioManager, info.outDeviceId, output = true)
+        val inp = AudioRoutes.device(audioManager, info.inDeviceId, output = false)
+        val name = "${out?.name ?: "?"} → ${inp?.name ?: "?"}"
+        AudioRoutes.key(out, inp, info, BUFFER_BURSTS)?.let(latencies::latest)?.let {
+            return Timing(it.frames, calibrated = true, route = name)
+        }
+        // Not measured here: Android's own estimate (on the speaker it was ~15 ms short).
+        val ms = (info.outLatencyMs ?: return null) + (info.inLatencyMs ?: 0.0)
+        return Timing((ms * info.sampleRate / 1000).roundToInt(), calibrated = false, route = name)
+    }
+
+    // --- Recording ---
+
+    fun toggleRecord() {
+        if (_player.value?.recording == true) stopRecording() else startRecording()
+    }
+
+    /**
+     * Records from now (starting playback if needed) until stopped, or until the song pauses,
+     * ends, seeks or loops. The take is shifted by the round-trip latency so it lines up with
+     * the song, and replaces the previous take.
+     */
+    private fun startRecording() {
+        val p = _player.value ?: return
+        if (!p.loaded || !engineStarted || recJob?.isActive == true || p.measuring) return
+        val timing = timing() ?: run {
+            _player.update { it?.copy(message = "Audio isn't running") }
+            return
+        }
+        val song = p.song
+        NativeEngine.setRecordArmed(true)
+        if (!p.playing && !play()) {
+            NativeEngine.setRecordArmed(false)
+            return
+        }
+        _player.update { it?.copy(recording = true, recorded = 0, timing = timing, message = null) }
+        recJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { writeTake(song, timing) }
+            _player.update { cur ->
+                if (cur?.song?.id != song.id) return@update cur
+                cur.copy(
+                    recording = false,
+                    take = result.take ?: cur.take,
+                    message = result.message,
+                )
+            }
+        }
+    }
+
+    fun stopRecording() {
+        NativeEngine.setRecordArmed(false)
+    }
+
+    fun deleteTake() {
+        val p = _player.value ?: return
+        if (p.recording) return
+        library.deleteTake(p.song)
+        _player.update { it?.copy(take = null) }
+        viewModelScope.launch(Dispatchers.IO) { NativeEngine.unloadTake() }
+    }
+
+    private class TakeResult(val take: SongLibrary.Take?, val message: String?)
+
+    /** Drains the engine's recording into the temp file until the take ends, then keeps it. */
+    private suspend fun writeTake(song: SongLibrary.Song, timing: Timing): TakeResult {
+        val tmp = library.takeTempFile(song)
+        val buf = FloatArray(8192)
+        val bytes = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        var frames = 0L
+        var started = false
+        var st: NativeEngine.RecState
+        BufferedOutputStream(FileOutputStream(tmp), 1 shl 16).use { out ->
+            fun drain() {
+                while (true) {
+                    val n = NativeEngine.readRecorded(buf)
+                    if (n <= 0) return
+                    bytes.clear()
+                    for (i in 0 until n) bytes.putShort((buf[i].coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
+                    out.write(bytes.array(), 0, n * 2)
+                    frames += n
+                }
+            }
+            while (true) {
+                st = NativeEngine.recState()
+                if (st.active) started = true
+                drain()
+                if (started) _player.update { it?.copy(recorded = frames) }
+                // Done once disarmed and inactive (by the user, or by the engine ending it).
+                if (!st.armed && !st.active) break
+                delay(20)
+            }
+            drain()
+        }
+        val why = when (st.end) {
+            NativeEngine.RecEnd.Jump -> "Recording stopped at the jump (loop or seek)."
+            NativeEngine.RecEnd.Overflow -> "Recording stopped: the phone fell behind writing it."
+            NativeEngine.RecEnd.Stopped, NativeEngine.RecEnd.None -> null
+        }
+        if (!started || frames < NativeEngine.SAMPLE_RATE / 2) {
+            tmp.delete()
+            return TakeResult(null, why ?: if (started) "Too short to keep." else null)
+        }
+        val take = SongLibrary.Take(
+            start = st.startSong - timing.frames,
+            frames = frames,
+            latencyFrames = timing.frames,
+            calibrated = timing.calibrated,
+            recordedAt = System.currentTimeMillis(),
+        )
+        return try {
+            library.saveTake(song, take)
+            NativeEngine.loadTake(library.takeFile(song).path, take.start)
+            TakeResult(take, why)
+        } catch (e: Exception) {
+            tmp.delete()
+            TakeResult(null, e.message ?: "Couldn't save the recording")
+        }
+    }
+
     private fun startPolling() {
         poll?.cancel()
         poll = viewModelScope.launch {
+            var tick = 0
             while (isActive) {
                 val p = _player.value
                 if (p != null && p.loaded) {
@@ -227,6 +461,13 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
                     _player.update { it?.copy(position = st.heardPos, playing = st.playing) }
                     // Reached the end: let go of audio focus like a pause would.
                     if (p.playing && !st.playing) pause()
+                }
+                // Devices change rarely (plugging in headphones): check twice a second.
+                if (p != null && tick++ % 15 == 0) {
+                    val info = NativeEngine.info()
+                    val out = AudioRoutes.device(audioManager, info.outDeviceId, output = true)
+                    _player.update { it?.copy(output = out, timing = if (it.recording) it.timing else timing()) }
+                    if (AudioRoutes.isSpeaker(out) && _player.value?.monitor == true) setMonitor(false)
                 }
                 delay(POLL_MS)
             }
@@ -240,5 +481,8 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val MAX_TRANSPOSE = 12
         const val POLL_MS = 33L
+
+        /** Output buffer for practice: 2 bursts leaves headroom for the pitch shifter. */
+        const val BUFFER_BURSTS = 2
     }
 }

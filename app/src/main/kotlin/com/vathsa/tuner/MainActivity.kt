@@ -269,6 +269,15 @@ class MainActivity : ComponentActivity() {
                                 onToggleLoop = practice::toggleLoop,
                                 onClearLoop = practice::clearLoop,
                                 onTranspose = practice::setTranspose,
+                                onRecord = practice::toggleRecord,
+                                onDeleteTake = practice::deleteTake,
+                                onHearTake = practice::setHearTake,
+                                onTakeDb = practice::setTakeDb,
+                                onSongDb = practice::setSongDb,
+                                onMonitor = practice::setMonitor,
+                                onMonitorDb = practice::setMonitorDb,
+                                onMeasure = practice::measureLatency,
+                                onDismissMessage = practice::dismissMessage,
                             )
                         } else {
                             val songs by practice.library.songs.collectAsStateWithLifecycle()

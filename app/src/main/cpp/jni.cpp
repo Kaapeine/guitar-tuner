@@ -103,6 +103,48 @@ Java_com_vathsa_tuner_audio_NativeEngine_nativeSetSongGain(JNIEnv *, jobject, jf
     engine().player().gain.store(gain, std::memory_order_relaxed);
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeLoadTake(JNIEnv *env, jobject, jstring path, jlong start) {
+    const char *p = env->GetStringUTFChars(path, nullptr);
+    const std::string s(p);
+    env->ReleaseStringUTFChars(path, p);
+    return engine().loadTake(s, start);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeUnloadTake(JNIEnv *, jobject) {
+    engine().unloadTake();
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetTakeGain(JNIEnv *, jobject, jfloat gain) {
+    engine().player().takeGain.store(gain, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetRecordArmed(JNIEnv *, jobject, jboolean armed) {
+    engine().setRecordArmed(armed);
+}
+
+/** [armed, active, startSong, frames, end]. */
+JNIEXPORT jlongArray JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeRecState(JNIEnv *env, jobject) {
+    const Engine::RecState s = engine().recState();
+    const jlong v[] = {s.armed, s.active, s.startSong, s.frames, static_cast<jlong>(s.end)};
+    jlongArray a = env->NewLongArray(5);
+    env->SetLongArrayRegion(a, 0, 5, v);
+    return a;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeReadRecorded(JNIEnv *env, jobject, jfloatArray dst) {
+    const jsize cap = env->GetArrayLength(dst);
+    jfloat *d = env->GetFloatArrayElements(dst, nullptr);
+    const jint n = engine().readRecorded(d, cap);
+    env->ReleaseFloatArrayElements(dst, d, 0);
+    return n;
+}
+
 /** [frames, playing, readPos, heardPos]. */
 JNIEXPORT jlongArray JNICALL
 Java_com_vathsa_tuner_audio_NativeEngine_nativePlayerState(JNIEnv *env, jobject) {
