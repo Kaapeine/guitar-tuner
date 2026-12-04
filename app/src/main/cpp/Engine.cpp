@@ -1,0 +1,239 @@
+#include "Engine.h"
+
+#include <android/log.h>
+
+#include <algorithm>
+#include <cmath>
+
+#define LOG_TAG "TunerEngine"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
+
+namespace {
+int64_t latencyMicros(oboe::AudioStream *s) {
+    auto r = s->calculateLatencyMillis();
+    return r ? static_cast<int64_t>(r.value() * 1000.0) : -1;
+}
+} // namespace
+
+oboe::Result Engine::startEngine(const Config &config) {
+    std::lock_guard<std::mutex> lock(mLock);
+    closeLocked();
+    mConfig = config;
+    return openLocked(config);
+}
+
+void Engine::stopEngine() {
+    std::lock_guard<std::mutex> lock(mLock);
+    closeLocked();
+}
+
+bool Engine::isRunning() {
+    std::lock_guard<std::mutex> lock(mLock);
+    return mRunning;
+}
+
+oboe::Result Engine::openLocked(const Config &config) {
+    // Output first: its native rate decides the rate for both, so the input is what gets
+    // resampled if anything does (the output path is the latency-critical one).
+    oboe::AudioStreamBuilder out;
+    out.setDirection(oboe::Direction::Output)
+        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+        ->setSharingMode(oboe::SharingMode::Exclusive)
+        ->setFormat(oboe::AudioFormat::Float)
+        ->setChannelCount(oboe::ChannelCount::Stereo)
+        ->setUsage(oboe::Usage::Media)
+        ->setContentType(oboe::ContentType::Music)
+        ->setDataCallback(this)
+        ->setErrorCallback(this);
+    oboe::Result r = out.openStream(mOut);
+    if (r != oboe::Result::OK) {
+        LOGW("Output open failed: %s", oboe::convertToText(r));
+        mOut.reset();
+        return r;
+    }
+    mOutChannels = mOut->getChannelCount();
+
+    oboe::AudioStreamBuilder in;
+    in.setDirection(oboe::Direction::Input)
+        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+        ->setSharingMode(oboe::SharingMode::Exclusive)
+        ->setFormat(oboe::AudioFormat::Float)
+        ->setChannelCount(oboe::ChannelCount::Mono)
+        ->setSampleRate(mOut->getSampleRate())
+        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+        ->setInputPreset(config.inputPreset)
+        // Read non-blockingly from the output callback (FullDuplexStream); no callback of its own.
+        ->setErrorCallback(this);
+    // Large input buffer: the input is drained every output callback, the size only bounds how
+    // much can pile up if a callback is late.
+    in.setBufferCapacityInFrames(mOut->getBufferCapacityInFrames() * 2);
+    r = in.openStream(mIn);
+    if (r != oboe::Result::OK) {
+        LOGW("Input open failed: %s", oboe::convertToText(r));
+        mOut->close();
+        mOut.reset();
+        mIn.reset();
+        return r;
+    }
+
+    const int32_t burst = mOut->getFramesPerBurst();
+    mOut->setBufferSizeInFrames(std::max(1, config.bufferBursts) * burst);
+
+    setSharedInputStream(mIn);
+    setSharedOutputStream(mOut);
+    mAppliedGain = 0.f;
+    r = start();
+    if (r != oboe::Result::OK) {
+        LOGW("Start failed: %s", oboe::convertToText(r));
+        closeLocked();
+        return r;
+    }
+    mRunning = true;
+    LOGI("Started: %d Hz, burst %d, buffer %d, out MMAP %d, in MMAP %d, preset %d",
+         mOut->getSampleRate(), burst, mOut->getBufferSizeInFrames(),
+         oboe::OboeExtensions::isMMapUsed(mOut.get()), oboe::OboeExtensions::isMMapUsed(mIn.get()),
+         static_cast<int>(config.inputPreset));
+    return oboe::Result::OK;
+}
+
+void Engine::closeLocked() {
+    if (mRunning) LOGI("Stopping");
+    if (mOut || mIn) stop();
+    if (mOut) mOut->close();
+    if (mIn) mIn->close();
+    mOut.reset();
+    mIn.reset();
+    setSharedInputStream(mIn);
+    setSharedOutputStream(mOut);
+    mRunning = false;
+    // The callback has stopped, so the calibration pointers are ours to free.
+    delete mActiveCal;
+    mActiveCal = nullptr;
+    delete mPendingCal.exchange(nullptr);
+    delete mDoneCal.exchange(nullptr);
+}
+
+bool Engine::onError(oboe::AudioStream *stream, oboe::Result error) {
+    // A disconnect (headphones plugged in or out, USB device removed) kills one or both
+    // streams. Reopen the pair on the new default devices with the same config.
+    LOGW("Stream error: %s", oboe::convertToText(error));
+    std::lock_guard<std::mutex> lock(mLock);
+    if (stream != mOut.get() && stream != mIn.get()) {
+        // Already closed by us (the other stream's error got here first, or stopEngine ran).
+        return true;
+    }
+    closeLocked();
+    if (error == oboe::Result::ErrorDisconnected) {
+        mRestarts.fetch_add(1, std::memory_order_relaxed);
+        openLocked(mConfig);
+    }
+    return true;
+}
+
+void Engine::setMonitor(bool enabled, float gain) {
+    mMonitorGain.store(gain, std::memory_order_relaxed);
+    mMonitor.store(enabled, std::memory_order_relaxed);
+}
+
+bool Engine::startCalibration(std::vector<float> stimulus, int32_t captureFrames) {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (!mRunning) return false;
+    auto *cal = new Calibration();
+    cal->stimulus = std::move(stimulus);
+    cal->capture.assign(static_cast<size_t>(captureFrames), 0.f);
+    delete mDoneCal.exchange(nullptr);
+    // If one is still pending (never adopted), replace it.
+    delete mPendingCal.exchange(cal, std::memory_order_acq_rel);
+    return true;
+}
+
+std::vector<float> Engine::takeCalibrationCapture() {
+    Calibration *cal = mDoneCal.exchange(nullptr, std::memory_order_acq_rel);
+    if (!cal) return {};
+    std::vector<float> out = std::move(cal->capture);
+    delete cal;
+    return out;
+}
+
+oboe::DataCallbackResult Engine::onBothStreamsReady(
+    const void *inputData, int numInputFrames, void *outputData, int numOutputFrames) {
+    const auto *in = static_cast<const float *>(inputData);
+    auto *out = static_cast<float *>(outputData); // FullDuplexStream has zeroed it
+    const int ch = mOutChannels;
+
+    if (numInputFrames < numOutputFrames) mInputShort.fetch_add(1, std::memory_order_relaxed);
+
+    float peak = 0.f;
+    for (int i = 0; i < numInputFrames; ++i) peak = std::max(peak, std::fabs(in[i]));
+    if (peak > mInputPeak.load(std::memory_order_relaxed)) {
+        mInputPeak.store(peak, std::memory_order_relaxed);
+    }
+
+    if (!mActiveCal) mActiveCal = mPendingCal.exchange(nullptr, std::memory_order_acq_rel);
+    if (Calibration *cal = mActiveCal) {
+        // Input and output positions are counted separately: an input-short callback must not
+        // shift the capture relative to the input stream's own timeline.
+        for (int i = 0; i < numOutputFrames; ++i) {
+            const size_t k = cal->outPos + i;
+            const float s = k < cal->stimulus.size() ? cal->stimulus[k] : 0.f;
+            for (int c = 0; c < ch; ++c) out[i * ch + c] = s;
+        }
+        cal->outPos += numOutputFrames;
+        const size_t room = cal->capture.size() - cal->inPos;
+        const size_t n = std::min(room, static_cast<size_t>(numInputFrames));
+        std::copy(in, in + n, cal->capture.begin() + static_cast<long>(cal->inPos));
+        cal->inPos += n;
+        if (cal->inPos >= cal->capture.size()) {
+            mDoneCal.store(cal, std::memory_order_release);
+            mActiveCal = nullptr;
+        }
+        mAppliedGain = 0.f; // monitoring fades back in afterwards
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    const float target = mMonitor.load(std::memory_order_relaxed)
+                             ? mMonitorGain.load(std::memory_order_relaxed)
+                             : 0.f;
+    if (target == 0.f && mAppliedGain == 0.f) return oboe::DataCallbackResult::Continue;
+
+    const int n = std::min(numInputFrames, numOutputFrames);
+    const float step = n > 0 ? (target - mAppliedGain) / static_cast<float>(n) : 0.f;
+    float g = mAppliedGain;
+    for (int i = 0; i < n; ++i) {
+        g += step;
+        const float s = std::clamp(in[i] * g, -1.f, 1.f);
+        for (int c = 0; c < ch; ++c) out[i * ch + c] = s;
+    }
+    mAppliedGain = target;
+    return oboe::DataCallbackResult::Continue;
+}
+
+Engine::Info Engine::info() {
+    std::lock_guard<std::mutex> lock(mLock);
+    Info i;
+    i.restarts = mRestarts.load(std::memory_order_relaxed);
+    i.inputShortCallbacks = mInputShort.load(std::memory_order_relaxed);
+    if (!mOut || !mIn) return i;
+    i.sampleRate = mOut->getSampleRate();
+    i.audioApi = static_cast<int32_t>(mOut->getAudioApi());
+    i.outFramesPerBurst = mOut->getFramesPerBurst();
+    i.outBufferSize = mOut->getBufferSizeInFrames();
+    i.outBufferCapacity = mOut->getBufferCapacityInFrames();
+    i.outChannels = mOut->getChannelCount();
+    i.outExclusive = mOut->getSharingMode() == oboe::SharingMode::Exclusive;
+    i.outLowLatency = mOut->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
+    i.outMMap = oboe::OboeExtensions::isMMapUsed(mOut.get());
+    i.inFramesPerBurst = mIn->getFramesPerBurst();
+    i.inExclusive = mIn->getSharingMode() == oboe::SharingMode::Exclusive;
+    i.inLowLatency = mIn->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
+    i.inMMap = oboe::OboeExtensions::isMMapUsed(mIn.get());
+    if (auto x = mOut->getXRunCount()) i.outXRuns = x.value();
+    if (auto x = mIn->getXRunCount()) i.inXRuns = x.value();
+    i.outLatencyMicros = latencyMicros(mOut.get());
+    i.inLatencyMicros = latencyMicros(mIn.get());
+    i.outDeviceId = mOut->getDeviceId();
+    i.inDeviceId = mIn->getDeviceId();
+    i.inputPreset = static_cast<int32_t>(mIn->getInputPreset());
+    return i;
+}

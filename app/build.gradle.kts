@@ -21,6 +21,24 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+
+        ndk {
+            // Phones (64- and 32-bit ARM) and the x86_64 emulator.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                // Oboe's Prefab package is built against the shared C++ runtime.
+                arguments += "-DANDROID_STL=c++_shared"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {
@@ -63,11 +81,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true // for BuildConfig.DEBUG (debug-only record button)
+        prefab = true // native packages from AARs (Oboe)
     }
 }
 
 dependencies {
     implementation(project(":dsp"))
+    implementation(libs.oboe)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

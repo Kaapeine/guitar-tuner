@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import com.vathsa.tuner.ui.LissajousIntro
 import com.vathsa.tuner.ui.MetronomeScreen
+import com.vathsa.tuner.ui.MonitorScreen
 import com.vathsa.tuner.ui.Tool
 import com.vathsa.tuner.ui.MenuButton
 import com.vathsa.tuner.ui.AppDrawer
@@ -63,16 +64,26 @@ import com.vathsa.tuner.ui.TunerScreen
 import com.vathsa.tuner.ui.TuningEditorScreen
 import com.vathsa.tuner.ui.TunerTheme
 
-private enum class Screen { Tuner, Metronome, Settings, EditTuning }
+private enum class Screen { Tuner, Metronome, Monitor, Settings, EditTuning }
+
+private fun Tool.screen() = when (this) {
+    Tool.Tuner -> Screen.Tuner
+    Tool.Metronome -> Screen.Metronome
+    Tool.Monitor -> Screen.Monitor
+}
 
 class MainActivity : ComponentActivity() {
     private val vm: TunerViewModel by viewModels()
     private val metronome: MetronomeViewModel by viewModels()
+    private val monitor: MonitorViewModel by viewModels()
 
     /** Leaving the app stops the metronome (no background playback yet); rotating doesn't. */
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) metronome.stop()
+        if (!isChangingConfigurations) {
+            metronome.stop()
+            monitor.stop()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 // Which screen is showing, and which custom tuning is being edited (null = new).
                 // Opens on the tool used last.
                 var screen by rememberSaveable {
-                    mutableStateOf(if (vm.settings.value.lastTool == Tool.Metronome.name) Screen.Metronome else Screen.Tuner)
+                    mutableStateOf(Tool.entries.firstOrNull { it.name == vm.settings.value.lastTool }?.screen() ?: Screen.Tuner)
                 }
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
                 // The tool Settings was opened from, to go back to.
@@ -125,9 +136,13 @@ class MainActivity : ComponentActivity() {
                 }
                 // The metronome never plays alongside the tuner; it keeps going in Settings,
                 // so sound and vibration changes can be heard as they're made.
-                LaunchedEffect(screen) { if (screen == Screen.Tuner) metronome.stop() }
+                // The monitor engine owns the audio devices only while its screen shows.
+                LaunchedEffect(screen) {
+                    if (screen == Screen.Tuner || screen == Screen.Monitor) metronome.stop()
+                    if (screen != Screen.Monitor) monitor.stop()
+                }
                 val selectTool = { t: Tool ->
-                    screen = if (t == Tool.Metronome) Screen.Metronome else Screen.Tuner
+                    screen = t.screen()
                     vm.setLastTool(t.name)
                     scope.launch { drawer.close() }
                     Unit
@@ -156,7 +171,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val currentTool = if (screen == Screen.Metronome) Tool.Metronome else Tool.Tuner
+                val currentTool = Tool.entries.firstOrNull { it.screen() == screen } ?: Tool.entries.first { it.screen() == settingsFrom }
                 ModalNavigationDrawer(
                     drawerState = drawer,
                     gesturesEnabled = drawer.isOpen,
@@ -221,6 +236,23 @@ class MainActivity : ComponentActivity() {
                             onStop = metronome::stop,
                             pro = appSettings.pro,
                             onFace = { f -> metronome.update { it.copy(face = f) } },
+                        )
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
+                    }
+                    Screen.Monitor -> Box(Modifier.fillMaxSize()) {
+                        val state by monitor.state.collectAsStateWithLifecycle()
+                        val micGranted by vm.permission.collectAsStateWithLifecycle()
+                        MonitorScreen(
+                            state = state,
+                            micGranted = micGranted,
+                            onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
+                            onStart = monitor::start,
+                            onStop = monitor::stop,
+                            onMonitor = monitor::setMonitor,
+                            onGainDb = monitor::setGainDb,
+                            onCalibrate = monitor::calibrate,
+                            onPreset = monitor::setPreset,
+                            onBufferBursts = monitor::setBufferBursts,
                         )
                         Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
                     }

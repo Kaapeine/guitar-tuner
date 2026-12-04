@@ -60,6 +60,9 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val hasPermission = MutableStateFlow(false)
 
+    /** Whether RECORD_AUDIO is granted, as last reported by the activity. */
+    val permission: StateFlow<Boolean> = hasPermission.asStateFlow()
+
     private val store = SettingsStore.get(app)
     val settings: StateFlow<Settings> = store.settings
 

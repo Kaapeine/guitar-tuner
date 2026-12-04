@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The app's tools, in switcher order. */
-enum class Tool(val label: String) { Tuner("Tuner"), Metronome("Metronome") }
+enum class Tool(val label: String) { Tuner("Tuner"), Metronome("Metronome"), Monitor("Monitor") }
 
 /** Menu button (three lines) at the top-left of every tool screen; opens the sidebar. */
 @Composable
