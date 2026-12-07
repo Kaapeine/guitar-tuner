@@ -41,6 +41,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vathsa.tuner.PracticeViewModel
+import com.vathsa.tuner.StemService
+import com.vathsa.tuner.audio.StemModel
+import com.vathsa.tuner.audio.StemSeparator
+import com.vathsa.tuner.dsp.Stem
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import com.vathsa.tuner.audio.NativeEngine
 import com.vathsa.tuner.audio.SongLibrary
 import kotlin.math.max
@@ -138,6 +144,13 @@ fun PracticeLibraryScreen(
 @Composable
 fun PracticePlayerScreen(
     player: PracticeViewModel.Player,
+    separating: StemService.State?,
+    separateError: String?,
+    onSeparate: (Set<Stem>) -> Unit,
+    onStopSeparating: () -> Unit,
+    onDiscardUnfinished: () -> Unit,
+    onDeleteStems: () -> Unit,
+    onPart: (Stem?, PracticeViewModel.Part) -> Unit,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -196,6 +209,11 @@ fun PracticePlayerScreen(
                 Text(msg, color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismissMessage) { Text("OK", color = TextLo) }
             }
+        }
+
+        if (StemSeparator.supported) {
+            SectionLabel("Stems")
+            StemsCard(player, separating, separateError, onSeparate, onStopSeparating, onDiscardUnfinished, onDeleteStems, onPart)
         }
 
         SectionLabel("Your take")
@@ -331,6 +349,133 @@ fun PracticePlayerScreen(
             dismissButton = { TextButton(onClick = { confirmDeleteTake = false }) { Text("Cancel", color = TextLo) } },
         )
     }
+}
+
+/** The mix of the separated parts, and separating (more of) them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StemsCard(
+    player: PracticeViewModel.Player,
+    separating: StemService.State?,
+    error: String?,
+    onSeparate: (Set<Stem>) -> Unit,
+    onStop: () -> Unit,
+    onDiscard: () -> Unit,
+    onDelete: () -> Unit,
+    onPart: (Stem?, PracticeViewModel.Part) -> Unit,
+) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    var picking by remember(player.song.id, player.stems.isEmpty()) { mutableStateOf(player.stems.isEmpty()) }
+    val missing = Stem.entries.filter { it !in player.stems }
+    var wanted by remember(player.song.id, player.stems.keys) {
+        mutableStateOf(if (player.stems.isEmpty()) setOf(Stem.Guitar, Stem.Vocals) else emptySet())
+    }
+    Card {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            for ((stem, part) in player.stems) PartRow(stem.name, part) { onPart(stem, it) }
+            if (player.stems.isNotEmpty()) PartRow("Everything else", player.rest) { onPart(null, it) }
+
+            val unfinished = player.unfinished
+            when {
+                separating?.songId == player.song.id -> {
+                    Text(separating.text, color = TextHi, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "You can leave the app or lock the phone while it works.",
+                        color = TextLo,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                    )
+                    PillButton("Stop", enabled = !separating.stopping, onClick = onStop)
+                }
+                separating != null -> Text(
+                    "Busy separating \"${separating.title}\".",
+                    color = TextLo,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                unfinished != null -> {
+                    Text(
+                        "Stopped at ${unfinished.done * 100 / unfinished.total.coerceAtLeast(1)}%: " +
+                            unfinished.stems.joinToString(", ") { it.name.lowercase() },
+                        color = TextHi,
+                        fontSize = 16.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Continue", primary = true, enabled = !player.recording) { onSeparate(unfinished.stems.toSet()) }
+                        PillButton("Discard", onClick = onDiscard)
+                    }
+                }
+                picking && missing.isNotEmpty() -> {
+                    Text(
+                        if (player.stems.isEmpty()) {
+                            "Pick the parts you want to turn up, down or off. The rest of the song stays together as one part."
+                        } else {
+                            "Pick more parts. The whole song is separated again."
+                        },
+                        color = TextLo,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    FlowRow {
+                        for (s in missing) {
+                            val toggle = { wanted = if (s in wanted) wanted - s else wanted + s }
+                            Row(
+                                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = toggle).padding(end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = s in wanted,
+                                    onCheckedChange = { toggle() },
+                                    colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                        checkedColor = TextHi,
+                                        checkmarkColor = Bg,
+                                        uncheckedColor = TextLo,
+                                    ),
+                                )
+                                Text(s.name, color = TextHi, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                    val mb = player.frames * 4 * wanted.size / 1_000_000
+                    Text(
+                        "Takes a few minutes and ${max(1, mb)} MB of storage. " +
+                            "The first time, it also downloads an ${StemModel.SIZE_MB} MB model.",
+                        color = TextLo,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                    PillButton("Separate", primary = true, enabled = wanted.isNotEmpty() && !player.recording) { onSeparate(wanted) }
+                }
+            }
+            error?.let { Text(it, color = TextHi, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
+            if (player.stems.isNotEmpty() && separating?.songId != player.song.id) {
+                Row {
+                    if (missing.isNotEmpty() && separating == null && unfinished == null) {
+                        TextButton(onClick = { picking = !picking }) { Text(if (picking) "Not now" else "Add parts", color = TextLo) }
+                    }
+                    TextButton(onClick = { confirmDelete = true }) { Text("Delete stems", color = TextLo) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = Surface1,
+            title = { Text("Delete this song's stems?", color = TextHi) },
+            text = { Text("The song stays. Getting them back means separating it again.", color = TextLo) },
+            confirmButton = { TextButton(onClick = { onDelete(); confirmDelete = false }) { Text("Delete", color = TextHi) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = TextLo) } },
+        )
+    }
+}
+
+@Composable
+private fun PartRow(name: String, part: PracticeViewModel.Part, onChange: (PracticeViewModel.Part) -> Unit) {
+    SwitchRow(name, null, part.on) { onChange(part.copy(on = it)) }
+    if (part.on) DbSlider("Level", part.db) { onChange(part.copy(db = it)) }
 }
 
 /** A labelled volume slider, −30 to +6 dB. */

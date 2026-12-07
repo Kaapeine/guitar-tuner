@@ -14,3 +14,11 @@
   https://github.com/Signalsmith-Audio/linear
 - Oboe (Android audio library, via its AAR), © The Android Open Source Project,
   Apache License 2.0. https://github.com/google/oboe
+- ONNX Runtime (runs the stem separation model, via its AAR), © Microsoft Corporation,
+  MIT License. https://github.com/microsoft/onnxruntime
+
+# Downloaded at run time
+
+- Demucs `htdemucs_6s` (stem separation model), © Meta, Inc. and its affiliates, MIT License.
+  https://github.com/facebookresearch/demucs. Modified from the ONNX export
+  StemSplitio/htdemucs-6s-onnx (MIT); see the `model-htdemucs6s-v1` release.

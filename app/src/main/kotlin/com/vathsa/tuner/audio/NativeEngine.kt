@@ -117,6 +117,15 @@ object NativeEngine {
     fun unloadTake() = nativeUnloadTake()
     fun setTakeGain(gain: Float) = nativeSetTakeGain(gain)
 
+    /**
+     * Loads parts separated out of the song (raw PCM like the song's, same length), replacing
+     * any loaded before; an empty list unloads them. Blocks: call off the main thread.
+     */
+    fun loadStems(paths: List<String>): Boolean = nativeLoadStems(paths.toTypedArray())
+
+    /** Gain of each loaded stem, in load order, and of [rest]: the song minus its stems. */
+    fun setStemMix(rest: Float, gains: FloatArray) = nativeSetStemMix(rest, gains)
+
     /** Why a take ended (Engine::RecEnd). */
     enum class RecEnd { None, Jump, Stopped, Overflow }
 
@@ -135,6 +144,8 @@ object NativeEngine {
     /** Moves recorded frames into [dst]; returns how many. */
     fun readRecorded(dst: FloatArray): Int = nativeReadRecorded(dst)
 
+    private external fun nativeLoadStems(paths: Array<String>): Boolean
+    private external fun nativeSetStemMix(rest: Float, gains: FloatArray)
     private external fun nativeLoadTake(path: String, start: Long): Long
     private external fun nativeUnloadTake()
     private external fun nativeSetTakeGain(gain: Float)

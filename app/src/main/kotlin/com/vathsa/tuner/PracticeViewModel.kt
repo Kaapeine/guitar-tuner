@@ -10,7 +10,9 @@ import androidx.lifecycle.viewModelScope
 import com.vathsa.tuner.audio.AudioRoutes
 import com.vathsa.tuner.audio.NativeEngine
 import com.vathsa.tuner.audio.SongLibrary
+import com.vathsa.tuner.audio.StemSeparator
 import com.vathsa.tuner.dsp.LatencyCalibration
+import com.vathsa.tuner.dsp.Stem
 import com.vathsa.tuner.settings.LatencyStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +21,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.FileOutputStream
@@ -32,7 +37,7 @@ import kotlin.math.roundToInt
 
 /**
  * Song practice: the library (import, delete) and the player (transport, A–B loop, transpose,
- * recording a take lined up with the song, hearing yourself) on the native engine. The engine
+ * recording a take lined up with the song, hearing yourself, separated stems) on the native engine. The engine
  * runs only while the practice screen is showing ([enter] / [leave]); the loaded song stays
  * loaded across that.
  */
@@ -47,6 +52,9 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     data class Timing(val frames: Int, val calibrated: Boolean, val route: String) {
         val ms get() = frames * 1000.0 / NativeEngine.SAMPLE_RATE
     }
+
+    /** One part of the song in the mix. */
+    data class Part(val on: Boolean = true, val db: Float = 0f)
 
     data class Player(
         val song: SongLibrary.Song,
@@ -66,6 +74,12 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         val hearTake: Boolean = true,
         val takeDb: Float = 0f,
         val songDb: Float = 0f,
+        /** The separated stems that are loaded. */
+        val stems: Map<Stem, Part> = emptyMap(),
+        /** The song minus its [stems]. */
+        val rest: Part = Part(),
+        /** A separation that was stopped part-way. */
+        val unfinished: StemSeparator.Saved? = null,
         val monitor: Boolean = false,
         val monitorDb: Float = 0f,
         val output: AudioRoutes.Device? = null,
@@ -90,6 +104,22 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     private var importJob: Job? = null
     private var recJob: Job? = null
     private var holdsFocus = false
+
+    /** Loading into the engine, one at a time, so a late load can't land on the next song. */
+    private val loading = Mutex()
+
+    init {
+        // A separation started, finished or stopped.
+        viewModelScope.launch {
+            var was: String? = null
+            StemService.state.collect { s ->
+                if (s?.songId != was) {
+                    was = s?.songId
+                    if (s == null) _player.value?.song?.let { loadStems(it) }
+                }
+            }
+        }
+    }
 
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(
@@ -133,7 +163,13 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(song: SongLibrary.Song) {
         if (_player.value?.song?.id == song.id) close()
-        library.delete(song)
+        viewModelScope.launch {
+            if (StemService.state.value?.songId == song.id) {
+                stopSeparating()
+                StemService.state.first { it?.songId != song.id }
+            }
+            withContext(Dispatchers.IO) { library.delete(song) }
+        }
     }
 
     // --- Engine lifecycle ---
@@ -170,13 +206,18 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         pause()
         _player.value = Player(song, library.peaks(song), take = library.take(song))
         viewModelScope.launch {
-            val frames = withContext(Dispatchers.IO) {
-                val f = NativeEngine.loadSong(library.pcmFile(song).path)
-                val take = library.take(song)
-                if (take != null) NativeEngine.loadTake(library.takeFile(song).path, take.start) else NativeEngine.unloadTake()
-                f
+            val frames = loading.withLock {
+                if (_player.value?.song?.id != song.id) return@launch
+                withContext(Dispatchers.IO) {
+                    NativeEngine.loadStems(emptyList())
+                    val f = NativeEngine.loadSong(library.pcmFile(song).path)
+                    val take = library.take(song)
+                    if (take != null) NativeEngine.loadTake(library.takeFile(song).path, take.start) else NativeEngine.unloadTake()
+                    f
+                }
             }
             if (_player.value?.song?.id != song.id) return@launch
+            loadStems(song)
             NativeEngine.setLoop(0, 0, false)
             NativeEngine.setTranspose(0f)
             _player.update { it?.copy(loaded = frames != null) }
@@ -190,10 +231,62 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         pause()
         NativeEngine.setMonitor(false, 0f)
         _player.value = null
-        viewModelScope.launch(Dispatchers.IO) {
-            NativeEngine.unloadTake()
-            NativeEngine.unloadSong()
+        viewModelScope.launch {
+            loading.withLock {
+                if (_player.value != null) return@launch // another song was opened meanwhile
+                withContext(Dispatchers.IO) {
+                    NativeEngine.unloadTake()
+                    NativeEngine.loadStems(emptyList())
+                    NativeEngine.unloadSong()
+                }
+            }
         }
+    }
+
+    // --- Stems ---
+
+    /** Loads whatever stems [song] has now, keeping the mix of those already loaded. */
+    private suspend fun loadStems(song: SongLibrary.Song) {
+        loading.withLock {
+            if (_player.value?.song?.id != song.id) return
+            val (stems, unfinished) = withContext(Dispatchers.IO) {
+                val found = library.stems(song)
+                val ok = NativeEngine.loadStems(found.map { library.stemFile(song, it).path })
+                (if (ok) found else emptyList()) to StemSeparator.load(library.stemWorkDir(song))
+            }
+            _player.update { p ->
+                if (p?.song?.id != song.id) return@update p
+                p.copy(stems = stems.associateWith { p.stems[it] ?: Part() }, unfinished = unfinished)
+            }
+        }
+        applyMix()
+    }
+
+    fun separate(stems: Set<Stem>) {
+        val p = _player.value ?: return
+        if (p.recording) return
+        StemService.start(getApplication(), p.song, stems.sorted())
+    }
+
+    fun stopSeparating() = StemService.stop(getApplication())
+
+    fun discardUnfinished() = editStems { library.stemWorkDir(it).deleteRecursively() }
+
+    fun deleteStems() = editStems { library.deleteStems(it) }
+
+    private fun editStems(edit: (SongLibrary.Song) -> Unit) {
+        val song = _player.value?.song ?: return
+        if (StemService.state.value?.songId == song.id) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { edit(song) }
+            loadStems(song)
+        }
+    }
+
+    /** Changes a stem's part in the mix; null is everything else. */
+    fun setPart(stem: Stem?, part: Part) {
+        _player.update { p -> if (stem == null) p?.copy(rest = part) else p?.copy(stems = p.stems + (stem to part)) }
+        applyMix()
     }
 
     fun togglePlay() {
@@ -295,7 +388,9 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     private fun applyMix() {
         val p = _player.value
         fun gain(db: Float) = 10f.pow(db / 20f)
+        fun gain(part: Part) = if (part.on) gain(part.db) else 0f
         NativeEngine.setSongGain(gain(p?.songDb ?: 0f))
+        NativeEngine.setStemMix(gain(p?.rest ?: Part()), p?.stems.orEmpty().values.map(::gain).toFloatArray())
         NativeEngine.setTakeGain(if (p?.hearTake != false) gain(p?.takeDb ?: 0f) else 0f)
         NativeEngine.setMonitor(p?.monitor == true, gain(p?.monitorDb ?: 0f))
     }

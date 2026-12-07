@@ -12,6 +12,11 @@
  * the engine's output, with seek, an A–B loop and transpose; and the user's recorded take
  * (mono), lined up with the song by song frame.
  *
+ * Stems (parts separated out of the song, same length) can each be turned up or down, along
+ * with everything else in the song, which isn't stored but is the song minus its stems:
+ *   rest·(song − Σ stem) + Σ gain·stem  =  rest·song + Σ (gain − rest)·stem
+ * so with all gains equal this is exactly the original.
+ *
  * Transpose runs the song through Signalsmith Stretch at a 1:1 time ratio. Within ±0.01
  * semitones the stretcher is bypassed (cleaner and cheaper); switching in or out of it is a
  * small audible jump, which is acceptable for a user-initiated change.
@@ -34,9 +39,16 @@ public:
         int64_t frames = 0;
     };
 
+    static constexpr int kMaxStems = 6;
+    /** Each interleaved L, R, frame for frame with the song. */
+    struct Stems {
+        std::vector<std::vector<int16_t>> pcm;
+    };
+
     /** Reads a raw PCM file; nullptr if it can't be read. */
     static Song *readSong(const std::string &path);
     static Take *readTake(const std::string &path, int64_t start);
+    static Stems *readStems(const std::vector<std::string> &paths);
 
     /** Allocates the stretcher and buffers. Not on the audio thread; not while it runs. */
     void prepare(int32_t sampleRate);
@@ -55,6 +67,14 @@ public:
     std::atomic<Take *> pendingTake{nullptr};
     std::atomic<Take *> retiredTake{nullptr};
     Take *currentTake = nullptr;
+    // And for the stems.
+    std::atomic<Stems *> pendingStems{nullptr};
+    std::atomic<Stems *> retiredStems{nullptr};
+    Stems *currentStems = nullptr;
+    std::atomic<float> stemGain[kMaxStems] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
+    /** Everything in the song that isn't in a loaded stem. */
+    std::atomic<float> restGain{1.f};
+
     std::atomic<float> takeGain{1.f};
     /** Silences the take (while recording a new one) without unloading it. */
     std::atomic<bool> takeMuted{false};
@@ -92,7 +112,15 @@ private:
     /** The [n] frames just before the read head, without moving it (stretcher pre-roll). */
     void readBehind(float *l, float *r, int n);
 
-    /** Adopts pending songs and takes. Audio thread. */
+    /** The song at frame [p], with the stem mix applied. */
+    void mixFrame(int64_t p, float *l, float *r) const;
+    /** Moves the mix gains one frame towards their targets, so changes don't click. */
+    void stepGains();
+
+    float mStemGain[kMaxStems] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
+    float mRestGain = 1.f;
+
+    /** Adopts pending songs, takes and stems. Audio thread. */
     void adopt();
 
     signalsmith::stretch::SignalsmithStretch<float> mStretch;

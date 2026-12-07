@@ -6,6 +6,8 @@
 
 namespace {
 constexpr float kScale = 1.f / 32768.f;
+/** Per-frame step of the mix gains towards their targets: ~5 ms. */
+constexpr float kGainStep = 1.f / 240.f;
 }
 
 Player::Song *Player::readSong(const std::string &path) {
@@ -47,6 +49,50 @@ Player::Take *Player::readTake(const std::string &path, int64_t start) {
         return nullptr;
     }
     return t;
+}
+
+Player::Stems *Player::readStems(const std::vector<std::string> &paths) {
+    auto *st = new Stems();
+    for (const auto &path : paths) {
+        if (st->pcm.size() == kMaxStems) break;
+        Song *s = readSong(path);
+        if (!s) {
+            delete st;
+            return nullptr;
+        }
+        st->pcm.push_back(std::move(s->pcm));
+        delete s;
+    }
+    return st;
+}
+
+void Player::stepGains() {
+    const Stems *st = currentStems;
+    const size_t n = st ? st->pcm.size() : 0;
+    const float rest = n ? restGain.load(std::memory_order_relaxed) : 1.f;
+    mRestGain += (rest - mRestGain) * kGainStep;
+    for (size_t i = 0; i < kMaxStems; ++i) {
+        // Unloaded stems follow the rest, so loading one doesn't jump.
+        const float g = i < n ? stemGain[i].load(std::memory_order_relaxed) : rest;
+        mStemGain[i] += (g - mStemGain[i]) * kGainStep;
+    }
+}
+
+void Player::mixFrame(int64_t p, float *l, float *r) const {
+    const size_t k = static_cast<size_t>(p) * 2;
+    float a = current->pcm[k] * mRestGain;
+    float b = current->pcm[k + 1] * mRestGain;
+    if (currentStems) {
+        for (size_t i = 0; i < currentStems->pcm.size(); ++i) {
+            const auto &x = currentStems->pcm[i];
+            if (k + 1 >= x.size()) continue;
+            const float g = mStemGain[i] - mRestGain;
+            a += x[k] * g;
+            b += x[k + 1] * g;
+        }
+    }
+    *l = a * kScale;
+    *r = b * kScale;
 }
 
 void Player::prepare(int32_t sampleRate) {
@@ -92,9 +138,8 @@ bool Player::readAdvance(float *l, float *r, int n) {
             continue;
         }
         mPosLog[i] = mPos;
-        const size_t k = static_cast<size_t>(mPos) * 2;
-        l[i] = s->pcm[k] * kScale;
-        r[i] = s->pcm[k + 1] * kScale;
+        stepGains();
+        mixFrame(mPos, &l[i], &r[i]);
         ++mPos;
     }
     return ended;
@@ -107,8 +152,7 @@ void Player::readBehind(float *l, float *r, int n) {
         if (p < 0 || p >= s->frames) {
             l[i] = r[i] = 0.f;
         } else {
-            l[i] = s->pcm[static_cast<size_t>(p) * 2] * kScale;
-            r[i] = s->pcm[static_cast<size_t>(p) * 2 + 1] * kScale;
+            mixFrame(p, &l[i], &r[i]);
         }
     }
 }
@@ -126,6 +170,12 @@ void Player::adopt() {
         if (Take *next = pendingTake.exchange(nullptr, std::memory_order_acq_rel)) {
             retiredTake.store(currentTake, std::memory_order_release);
             currentTake = next;
+        }
+    }
+    if (!retiredStems.load(std::memory_order_acquire)) {
+        if (Stems *next = pendingStems.exchange(nullptr, std::memory_order_acq_rel)) {
+            retiredStems.store(currentStems, std::memory_order_release);
+            currentStems = next;
         }
     }
 }

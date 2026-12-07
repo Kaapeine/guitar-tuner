@@ -258,8 +258,26 @@ class MainActivity : ComponentActivity() {
                         val p = player
                         if (p != null) {
                             BackHandler(onBack = practice::close)
+                            val separating by StemService.state.collectAsStateWithLifecycle()
+                            val failure by StemService.failure.collectAsStateWithLifecycle()
+                            // Separating works without this; Android just hides its notification.
+                            val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
                             PracticePlayerScreen(
                                 player = p,
+                                separating = separating,
+                                separateError = failure?.takeIf { it.songId == p.song.id }?.message,
+                                onSeparate = { stems ->
+                                    practice.separate(stems)
+                                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                },
+                                onStopSeparating = practice::stopSeparating,
+                                onDiscardUnfinished = practice::discardUnfinished,
+                                onDeleteStems = practice::deleteStems,
+                                onPart = practice::setPart,
                                 onBack = practice::close,
                                 onTogglePlay = practice::togglePlay,
                                 onSeek = practice::seek,

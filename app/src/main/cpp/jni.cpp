@@ -2,7 +2,9 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "Engine.h"
 
@@ -114,6 +116,29 @@ Java_com_vathsa_tuner_audio_NativeEngine_nativeLoadTake(JNIEnv *env, jobject, js
 JNIEXPORT void JNICALL
 Java_com_vathsa_tuner_audio_NativeEngine_nativeUnloadTake(JNIEnv *, jobject) {
     engine().unloadTake();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeLoadStems(JNIEnv *env, jobject, jobjectArray paths) {
+    std::vector<std::string> v;
+    for (jsize i = 0; i < env->GetArrayLength(paths); ++i) {
+        auto js = static_cast<jstring>(env->GetObjectArrayElement(paths, i));
+        const char *p = env->GetStringUTFChars(js, nullptr);
+        v.emplace_back(p);
+        env->ReleaseStringUTFChars(js, p);
+        env->DeleteLocalRef(js);
+    }
+    return engine().loadStems(v);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vathsa_tuner_audio_NativeEngine_nativeSetStemMix(JNIEnv *env, jobject, jfloat rest, jfloatArray gains) {
+    float g[Player::kMaxStems];
+    const jsize n = std::min<jsize>(env->GetArrayLength(gains), Player::kMaxStems);
+    env->GetFloatArrayRegion(gains, 0, n, g);
+    auto &p = engine().player();
+    p.restGain.store(rest, std::memory_order_relaxed);
+    for (jsize i = 0; i < n; ++i) p.stemGain[i].store(g[i], std::memory_order_relaxed);
 }
 
 JNIEXPORT void JNICALL

@@ -9,6 +9,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.vathsa.tuner.dsp.Resampler
+import com.vathsa.tuner.dsp.Stem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,13 +30,15 @@ import kotlin.math.roundToInt
 
 /**
  * The user's imported songs, in app storage (filesDir/songs/<id>/):
- *  - `original.<ext>`: the file as imported, kept for re-decoding (and stem separation later).
+ *  - `original.<ext>`: the file as imported, kept for re-decoding.
  *  - `audio.pcm`: decoded 16-bit stereo little-endian PCM at [NativeEngine.SAMPLE_RATE], no
  *    header; what the engine plays. ~11 MB per minute.
  *  - `peaks.f32`: max |sample| per [PEAK_FRAMES] frames, for drawing the waveform.
  *  - `meta.json`: title, artist, length.
  *  - `take.pcm` + `take.json`: the user's latest recording (16-bit mono PCM at the engine rate)
  *    and where it sits in the song.
+ *  - `stem_<name>.pcm`: a part separated out of the song, same format and length as `audio.pcm`.
+ *  - `stems.part/`: an unfinished separation (see StemSeparator).
  */
 class SongLibrary private constructor(private val context: Context) {
     data class Song(
@@ -104,6 +107,17 @@ class SongLibrary private constructor(private val context: Context) {
         File(dir(song.id), "take.json").delete()
         takeFile(song).delete()
         takeTempFile(song).delete()
+    }
+
+    fun stemFile(song: Song, stem: Stem) = File(dir(song.id), "stem_${stem.name.lowercase()}.pcm")
+
+    fun stemWorkDir(song: Song) = File(dir(song.id), "stems.part")
+
+    /** The stems separated so far. */
+    fun stems(song: Song): List<Stem> = Stem.entries.filter { stemFile(song, it).exists() }
+
+    fun deleteStems(song: Song) {
+        for (s in Stem.entries) stemFile(song, s).delete()
     }
 
     fun delete(song: Song) {

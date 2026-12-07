@@ -61,7 +61,7 @@ android {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // Release-speed build for timing (`--ez bench true`): not debuggable, debug-signed,
         // installs alongside the others.
@@ -70,6 +70,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".bench"
             matchingFallbacks += "release"
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Stem separation is 64-bit ARM only (StemSeparator.supported); it's ~28 MB per ABI.
+            excludes += listOf("lib/armeabi-v7a/libonnxruntime*.so", "lib/x86_64/libonnxruntime*.so")
         }
     }
 
@@ -88,6 +95,7 @@ android {
 dependencies {
     implementation(project(":dsp"))
     implementation(libs.oboe)
+    implementation(libs.onnxruntime)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

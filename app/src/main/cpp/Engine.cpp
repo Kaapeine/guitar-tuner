@@ -127,6 +127,13 @@ void Engine::closeLocked() {
 void Engine::collectSongsLocked() {
     delete mPlayer.retired.exchange(nullptr, std::memory_order_acq_rel);
     delete mPlayer.retiredTake.exchange(nullptr, std::memory_order_acq_rel);
+    delete mPlayer.retiredStems.exchange(nullptr, std::memory_order_acq_rel);
+    if (!mRunning) {
+        if (Player::Stems *s = mPlayer.pendingStems.exchange(nullptr, std::memory_order_acq_rel)) {
+            delete mPlayer.currentStems;
+            mPlayer.currentStems = s;
+        }
+    }
     if (!mRunning) {
         if (Player::Take *t = mPlayer.pendingTake.exchange(nullptr, std::memory_order_acq_rel)) {
             delete mPlayer.currentTake;
@@ -196,6 +203,25 @@ void Engine::unloadTake() {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
     delete mPlayer.retiredTake.exchange(nullptr, std::memory_order_acq_rel);
+}
+
+bool Engine::loadStems(const std::vector<std::string> &paths) {
+    Player::Stems *stems = Player::readStems(paths);
+    if (!stems) return false;
+    std::lock_guard<std::mutex> lock(mLock);
+    collectSongsLocked();
+    if (!mRunning) {
+        delete mPlayer.currentStems;
+        mPlayer.currentStems = stems;
+        return true;
+    }
+    delete mPlayer.pendingStems.exchange(stems, std::memory_order_acq_rel);
+    for (int i = 0; i < 250 && mPlayer.pendingStems.load(std::memory_order_acquire); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    delete mPlayer.retiredStems.exchange(nullptr, std::memory_order_acq_rel);
+    return true;
 }
 
 void Engine::setRecordArmed(bool armed) {

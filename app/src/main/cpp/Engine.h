@@ -85,6 +85,8 @@ public:
     /** Loads a raw 16-bit mono take whose frame 0 sits at song frame [start]; −1 on failure. */
     int64_t loadTake(const std::string &path, int64_t start);
     void unloadTake();
+    /** Replaces the song's stems (an empty list unloads them). False if one can't be read. */
+    bool loadStems(const std::vector<std::string> &paths);
 
     /**
      * Recording. While armed, the first callback that plays the song starts the take: from
