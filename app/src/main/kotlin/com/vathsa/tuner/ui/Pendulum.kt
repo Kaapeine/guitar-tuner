@@ -96,8 +96,6 @@ object PendulumGeometry {
     }
 }
 
-private val Rod = Color(0xFF6E6E6E)
-private val WeightFill = Color(0xFFD6D6D6)
 private const val SLOT_W = 72f
 private const val SLOT_LEFT = 150f - SLOT_W / 2
 
@@ -118,7 +116,7 @@ fun PendulumDevice(bpm: Double, angle: () -> Float, modifier: Modifier = Modifie
                     scale(size.width / PendulumGeometry.VW, pivot = Offset.Zero) {
                         translate(-PendulumGeometry.VX, -PendulumGeometry.VY) {
                             drawRoundRect(
-                                Surface2,
+                                LineStrong,
                                 Offset(SLOT_LEFT, PendulumGeometry.SLOT_TOP),
                                 Size(SLOT_W, PendulumGeometry.SLOT_BOTTOM - PendulumGeometry.SLOT_TOP),
                                 CornerRadius(6f),
@@ -155,7 +153,7 @@ fun PendulumDevice(bpm: Double, angle: () -> Float, modifier: Modifier = Modifie
 
 private fun DrawScope.rodAndWeight(bpm: Double, line: Float) {
     val stopper = Offset(150f, PendulumGeometry.STOPPER_Y)
-    drawLine(Rod, Offset(150f, stopper.y + PendulumGeometry.STOPPER_R), Offset(150f, PendulumGeometry.PIVOT_Y), 2.5f)
+    drawLine(TextLo, Offset(150f, stopper.y + PendulumGeometry.STOPPER_R), Offset(150f, PendulumGeometry.PIVOT_Y), 2.5f)
     // The stopper is drawn like a beat lamp (outline), the app's repeated circle.
     drawCircle(TextHi, PendulumGeometry.STOPPER_R, stopper, style = Stroke(line))
     val h = PendulumGeometry.WEIGHT_HALF
@@ -163,9 +161,9 @@ private fun DrawScope.rodAndWeight(bpm: Double, line: Float) {
         val bob = Path().apply {
             moveTo(-24f, -h); lineTo(24f, -h); lineTo(19f, h); lineTo(-19f, h); close()
         }
-        drawPath(bob, WeightFill)
+        drawPath(bob, Blue)
         // Index line across the middle: the tempo is where it meets the scale.
-        drawLine(Bg, Offset(-21.5f, 0f), Offset(21.5f, 0f), 1.5f)
+        drawLine(TextHi, Offset(-21.5f, 0f), Offset(21.5f, 0f), 1.5f)
     }
 }
 
@@ -175,7 +173,7 @@ private fun DrawScope.rodAndWeight(bpm: Double, line: Float) {
  */
 private fun unitStyle(density: Density, units: Float, color: Color, weight: FontWeight = FontWeight.Normal, italic: Boolean = false) =
     TextStyle(
-        fontFamily = Heros,
+        fontFamily = SpaceMono,
         fontSize = (units / (density.density * density.fontScale)).sp,
         fontWeight = weight,
         fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
@@ -186,7 +184,7 @@ private fun unitStyle(density: Density, units: Float, color: Color, weight: Font
 private fun scaleLabels(measurer: TextMeasurer, density: Density): DrawScope.() -> Unit {
     // Same-side marks are only 6.5 units apart at the slow end (40, 44, 48…).
     val num = unitStyle(density, 7f, TextLo)
-    val zone = unitStyle(density, 8.5f, TextLo.copy(alpha = 0.7f), italic = true)
+    val zone = unitStyle(density, 8.5f, TextLo, italic = true)
     val tick = TextLo.copy(alpha = 0.6f)
     val numbers = PendulumGeometry.MARKS.mapIndexed { i, bpm ->
         Triple(i % 2 == 0, PendulumGeometry.weightY(bpm.toDouble()), measurer.measure("$bpm", num))

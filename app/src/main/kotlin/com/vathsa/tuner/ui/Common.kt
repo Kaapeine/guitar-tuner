@@ -2,17 +2,28 @@ package com.vathsa.tuner.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +62,7 @@ fun GearIcon(modifier: Modifier = Modifier, color: Color = TextLo) {
 }
 
 @Composable
-private fun BackChevron() {
+fun BackChevron() {
     Canvas(Modifier.size(12.dp)) {
         val w = size.width
         val h = size.height
@@ -68,93 +79,127 @@ private fun BackChevron() {
 fun ScreenHeader(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { BackChevron() }
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextHi, modifier = Modifier.weight(1f))
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextHi, modifier = Modifier.weight(1f))
         trailing()
     }
 }
 
-/** Small grey heading above a group of settings. */
+/** Small uppercase grey-blue heading, quieter than what it labels. */
 @Composable
 fun SectionLabel(text: String) {
     Text(
         text.uppercase(),
-        fontSize = 11.sp,
+        fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.sp,
         color = TextLo,
-        modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp),
+        modifier = Modifier.padding(top = 32.dp, bottom = 8.dp),
     )
 }
 
-/** A rounded surface that groups rows, like a settings card. */
+/** A thin border around a group of rows. */
 @Composable
 fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1)) { content() }
+    Column(Modifier.fillMaxWidth().bordered(CardShape)) { content() }
 }
 
 /** Round "−"/"+" style button. */
 @Composable
 fun StepButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Surface2)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        val color = if (enabled) TextHi else TextLo.copy(alpha = 0.4f)
+    OutlineButton(onClick, Modifier.size(40.dp), enabled = enabled) {
         // − and + as drawn icons: text glyphs sit on the baseline, not the centre.
         when (label) {
-            "−" -> MinusIcon(Modifier.size(12.dp), color)
-            "+" -> PlusIcon(Modifier.size(12.dp), color)
-            else -> Text(label, fontSize = 20.sp, color = color)
+            "−" -> MinusIcon(Modifier.size(12.dp))
+            "+" -> PlusIcon(Modifier.size(12.dp))
+            else -> Text(label, fontSize = 20.sp, color = TextHi)
         }
     }
 }
 
-/** Pill button: [primary] is filled light, otherwise grey. */
+/** Text button: [primary] is filled blue, for a screen's main action. */
 @Composable
 fun PillButton(label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val bg = if (primary && enabled) TextHi else Surface2
-    val fg = when {
-        !enabled -> TextLo.copy(alpha = 0.5f)
-        primary -> Bg
-        else -> TextHi
-    }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-    ) {
-        Text(label, fontWeight = FontWeight.SemiBold, color = fg)
+    OutlineButton(onClick, shape = PillShape, enabled = enabled, primary = primary) {
+        Text(
+            label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextHi,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+        )
     }
 }
 
-/** Row of equal-width options with one selected, e.g. Guitar | Bass | Ukulele. */
+/** Row of equal-width options, the selected one filled blue, e.g. Guitar | Bass | Ukulele. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Surface1).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (o in options) {
             val on = o == selected
             Box(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) Surface2 else Color.Transparent)
+                    .clip(PillShape)
+                    .background(if (on) Blue else Color.Transparent)
+                    .border(1.dp, if (on) Blue else LineStrong, PillShape)
                     .clickable { onSelect(o) }
-                    .padding(vertical = 10.dp),
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label(o), color = if (on) TextHi else TextLo, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                Text(label(o), fontSize = 12.sp, maxLines = 1, color = if (on) TextHi else TextLo)
             }
         }
     }
+}
+
+@Composable
+fun switchColors() = SwitchDefaults.colors(
+    checkedThumbColor = TextHi,
+    checkedTrackColor = Blue,
+    checkedBorderColor = Blue,
+    uncheckedThumbColor = TextLo,
+    uncheckedTrackColor = Color.Transparent,
+    uncheckedBorderColor = LineStrong,
+)
+
+/** Bottom sheet: a black panel with a thin dark blue border. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PanelSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+    // The border is drawn on our own column, so it moves with the sheet.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = shape,
+        containerColor = Color.Transparent,
+        contentColor = TextHi,
+        scrimColor = Color.Black.copy(alpha = 0.7f),
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().bordered(shape, BlueDark).navigationBarsPadding()) {
+            Box(
+                Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp)
+                    .size(width = 32.dp, height = 2.dp).background(LineStrong),
+            )
+            content()
+        }
+    }
+}
+
+/** Yes/no question in a bordered panel. */
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.border(1.dp, BlueDark, PanelShape),
+        shape = PanelShape,
+        containerColor = Bg,
+        title = { Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = TextHi) },
+        text = { Text(text, fontSize = 13.sp, color = TextLo) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm, fontWeight = FontWeight.Bold, color = TextHi) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = TextLo) } },
+    )
 }
 
 /** Title, optional description and a switch; the whole row toggles. */
@@ -165,20 +210,14 @@ fun SwitchRow(title: String, description: String?, checked: Boolean, onChange: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp, color = TextHi)
-            if (description != null) Text(description, fontSize = 13.sp, color = TextLo)
+            Text(title, fontSize = 15.sp, color = TextHi)
+            if (description != null) Text(description, fontSize = 12.sp, color = TextLo)
         }
         androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
         androidx.compose.material3.Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedThumbColor = Bg,
-                checkedTrackColor = TextHi,
-                uncheckedThumbColor = TextLo,
-                uncheckedTrackColor = Surface2,
-                uncheckedBorderColor = Surface2,
-            ),
+            colors = switchColors(),
         )
     }
 }
@@ -198,7 +237,7 @@ fun androidx.compose.foundation.layout.BoxScope.SettingsGear(onClick: () -> Unit
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.TopCenterLabel(text: String, color: Color) {
     Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp).size(width = 88.dp, height = 48.dp), contentAlignment = Alignment.Center) {
-        Text(text, fontSize = 16.sp, color = color)
+        Text(text, fontSize = 15.sp, color = color)
     }
 }
 

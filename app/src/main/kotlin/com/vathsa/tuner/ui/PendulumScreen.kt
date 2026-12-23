@@ -1,15 +1,12 @@
 package com.vathsa.tuner.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -22,13 +19,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
-import android.view.HapticFeedbackConstants
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /** The rod's angle when the clock isn't driving it (dragged, or easing back to rest). */
 @Stable
@@ -155,7 +155,7 @@ fun PendulumFace(
         // The exact tempo, still and readable (the weight shows it on the scale).
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
             Text("${bpm.roundToInt()}", fontSize = 28.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = TextHi)
-            Text(" bpm", fontSize = 13.sp, color = TextLo, modifier = Modifier.padding(bottom = 3.dp))
+            Text(" bpm", fontSize = 12.sp, color = TextLo, modifier = Modifier.padding(bottom = 3.dp))
         }
     }
 }

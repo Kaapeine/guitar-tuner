@@ -20,7 +20,7 @@ object NativeEngine {
     }
 
     /**
-     * Stream facts for the diagnostics screen. Latencies are AAudio's own estimates from stream
+     * Stream facts for the diagnostics section. Latencies are AAudio's own estimates from stream
      * timestamps (null when unavailable); the measured round trip comes from calibration.
      */
     data class Info(

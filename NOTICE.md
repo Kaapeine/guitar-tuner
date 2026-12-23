@@ -1,8 +1,8 @@
 # Third-party assets
 
-- `app/src/main/res/font/heros_regular.otf`, `heros_bold.otf`: TeX Gyre Heros
-  (GUST e-foundry), distributed under the GUST Font License.
-  https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros
+- `app/src/main/res/font/space_mono_regular.ttf`, `space_mono_bold.ttf`, `space_mono_italic.ttf`:
+  Space Mono, © 2016 The Space Mono Project Authors, SIL Open Font License 1.1.
+  https://github.com/googlefonts/spacemono
 
 # Third-party code
 

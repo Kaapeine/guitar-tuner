@@ -24,9 +24,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -54,7 +54,7 @@ fun TunerArc(cents: Double?, locked: Boolean, ballColor: Color, modifier: Modifi
     )
 
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontFamily = Heros, fontSize = 12.sp, color = TextLo)
+    val labelStyle = TextStyle(fontFamily = SpaceMono, fontSize = 12.sp, color = TextLo)
 
     Canvas(modifier.fillMaxWidth().aspectRatio(2.6f)) {
         val w = size.width
@@ -77,7 +77,7 @@ fun TunerArc(cents: Double?, locked: Boolean, ballColor: Color, modifier: Modifi
 
         // The curve.
         drawArc(
-            lerp(Track, tuned, lockAmount), -90f - HALF_SWEEP_DEG, 2 * HALF_SWEEP_DEG, false,
+            lerp(LineStrong, tuned, lockAmount), -90f - HALF_SWEEP_DEG, 2 * HALF_SWEEP_DEG, false,
             Offset(center.x - radius, center.y - radius), Size(radius * 2, radius * 2),
             style = Stroke(line, cap = StrokeCap.Round),
         )

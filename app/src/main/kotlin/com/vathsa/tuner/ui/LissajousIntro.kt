@@ -60,16 +60,17 @@ fun LissajousIntro(onDone: () -> Unit) {
             val y = center.y + amp * sin(2 * t).toFloat()
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        // A soft phosphor glow under the trace, strongest mid-drift.
+        // A blue glow under the trace, strongest mid-drift.
         val glow = sin((phi - PI / 2)).toFloat().coerceAtLeast(0f)
         if (glow > 0.01f) {
-            drawPath(path, Color.White.copy(alpha = 0.12f * glow), style = Stroke(width = 6f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, Blue.copy(alpha = 0.6f * glow), style = Stroke(width = 6f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         drawPath(path, TraceColor, style = Stroke(width = 2.2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
-private val TraceColor = Color(0xFFEAEAEA)
+/** Same as the launcher icon. */
+private val TraceColor = Color.White
 private val ICON_SIZE = 288.dp
 private const val POINTS = 360
 private const val DRIFT_MS = 1100.0

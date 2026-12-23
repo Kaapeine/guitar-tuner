@@ -1,61 +1,73 @@
 package com.vathsa.tuner.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.innerShadow
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.TextStyle
-import kotlin.math.abs
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import com.vathsa.tuner.R
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.vathsa.tuner.R
+import kotlin.math.abs
 
-// Monochrome: a background, two greys for surfaces, two for text. No hue anywhere;
-// state is shown with brightness and motion only.
-val Bg = Color(0xFF0D0D0D)
-val Surface1 = Color(0xFF161616)
-val Surface2 = Color(0xFF222222)
-val TextHi = Color(0xFFEAEAEA)
-val TextLo = Color(0xFF7E7E7E)
-val Track = Surface2
+// The Flow Field design system (https://vthsa.in/design): black, one monospace font, one electric
+// blue, thin borders. Things are separated by space or a border, never by fills, shadows or
+// gradients. Blue is for highlights; text to be read is white, or grey-blue if it's secondary.
+// The tuner's red-to-green is the one exception, inside its own display (see [tuneColor]).
 
-/**
- * TeX Gyre Heros: a free (GUST licence) Helvetica clone. Helvetica itself is licensed
- * and can't be bundled; if you have a licence, drop its files in res/font and swap here.
- */
-val Heros = FontFamily(
-    Font(R.font.heros_regular, FontWeight.Normal),
-    Font(R.font.heros_bold, FontWeight.Bold),
+/** --ff-bg */
+val Bg = Color(0xFF000000)
+/** --ff-text */
+val TextHi = Color(0xFFFFFFFF)
+/** --ff-muted */
+val TextLo = Color(0xFF7D91BE)
+/** --ff-accent */
+val Blue = Color(0xFF2337FF)
+/** --ff-accent-dark: borders of menus and sheets, and a filled button while pressed. */
+val BlueDark = Color(0xFF000D8A)
+/** --ff-line: cards and dividers. */
+val Line = Color.White.copy(alpha = 0.1f)
+/** --ff-line-strong: buttons and other controls at rest. */
+val LineStrong = Color.White.copy(alpha = 0.2f)
+/** The faint fill of an ordinary button (.ff-btn). */
+val ButtonFill = Color.White.copy(alpha = 0.06f)
+
+val MenuShape = RoundedCornerShape(6.dp)
+val CardShape = RoundedCornerShape(8.dp)
+val PanelShape = RoundedCornerShape(10.dp)
+val PillShape = RoundedCornerShape(50)
+
+/** Space Mono (SIL Open Font License), for everything. */
+val SpaceMono = FontFamily(
+    Font(R.font.space_mono_regular, FontWeight.Normal),
+    Font(R.font.space_mono_bold, FontWeight.Bold),
+    Font(R.font.space_mono_italic, FontWeight.Normal, FontStyle.Italic),
 )
 
 private val Type = Typography().let { t ->
-    fun TextStyle.h() = copy(fontFamily = Heros)
+    fun TextStyle.m() = copy(fontFamily = SpaceMono, letterSpacing = TextStyle.Default.letterSpacing)
     t.copy(
-        displayLarge = t.displayLarge.h(), displayMedium = t.displayMedium.h(), displaySmall = t.displaySmall.h(),
-        headlineLarge = t.headlineLarge.h(), headlineMedium = t.headlineMedium.h(), headlineSmall = t.headlineSmall.h(),
-        titleLarge = t.titleLarge.h(), titleMedium = t.titleMedium.h(), titleSmall = t.titleSmall.h(),
-        bodyLarge = t.bodyLarge.h(), bodyMedium = t.bodyMedium.h(), bodySmall = t.bodySmall.h(),
-        labelLarge = t.labelLarge.h(), labelMedium = t.labelMedium.h(), labelSmall = t.labelSmall.h(),
+        displayLarge = t.displayLarge.m(), displayMedium = t.displayMedium.m(), displaySmall = t.displaySmall.m(),
+        headlineLarge = t.headlineLarge.m(), headlineMedium = t.headlineMedium.m(), headlineSmall = t.headlineSmall.m(),
+        titleLarge = t.titleLarge.m(), titleMedium = t.titleMedium.m(), titleSmall = t.titleSmall.m(),
+        bodyLarge = t.bodyLarge.m().copy(lineHeight = 1.5.em), // the default for every Text
+        bodyMedium = t.bodyMedium.m(), bodySmall = t.bodySmall.m(),
+        labelLarge = t.labelLarge.m(), labelMedium = t.labelMedium.m(), labelSmall = t.labelSmall.m(),
     )
 }
 
@@ -73,28 +85,36 @@ fun tuneColor(cents: Double): Color {
     return Color.hsv(hue = 140f * (1f - t), saturation = 0.6f, value = 0.9f)
 }
 
-/** Same as the background; the inner shadows alone carry the inset effect. */
-val InsetFill = Bg
+/** A black box with a thin border: cards, menus, messages. */
+fun Modifier.bordered(shape: Shape, color: Color = Line): Modifier =
+    clip(shape).background(Bg).border(1.dp, color, shape)
 
-/**
- * Neumorphic "inlaid" look: dark inner shadow from the top-left, faint highlight
- * from the bottom-right, as if the shape is carved into the background.
- */
-fun Modifier.inset(shape: Shape): Modifier = this
-    .clip(shape)
-    .background(InsetFill, shape)
-    .innerShadow(shape, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = 0.75f), offset = DpOffset(3.dp, 3.dp)))
-    .innerShadow(shape, Shadow(radius = 5.dp, color = Color.White.copy(alpha = 0.07f), offset = DpOffset((-2).dp, (-2).dp)))
+/** The 2 px blue underline that marks the current item. */
+fun Modifier.blueUnderline(show: Boolean = true): Modifier = if (!show) this else drawBehind {
+    val w = 2.dp.toPx()
+    val y = size.height + w
+    drawLine(Blue, Offset(0f, y), Offset(size.width, y), w)
+}
 
 private val Colors = darkColorScheme(
-    primary = TextHi,
+    primary = Blue,
+    onPrimary = TextHi,
     background = Bg,
-    surface = Bg,
     onBackground = TextHi,
+    surface = Bg,
     onSurface = TextHi,
+    onSurfaceVariant = TextLo,
+    surfaceContainerLowest = Bg,
+    surfaceContainerLow = Bg,
+    surfaceContainer = Bg,
+    surfaceContainerHigh = Bg,
+    surfaceContainerHighest = Bg,
+    surfaceTint = Color.Transparent,
+    outline = LineStrong,
+    outlineVariant = Line,
 )
 
-/** Always dark: easier to read on a stage or in a dim room. */
+/** Always black: the design has no light version, and it's easier to read on a stage. */
 @Composable
 fun TunerTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = Colors, typography = Type) {

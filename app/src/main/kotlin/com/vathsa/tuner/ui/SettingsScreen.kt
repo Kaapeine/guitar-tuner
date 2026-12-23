@@ -61,7 +61,7 @@ fun SettingsScreen(
                     StepButton("−", enabled = settings.a4Hz > CustomTunings.A4_MIN) { onSetA4(settings.a4Hz - 1) }
                     Text(
                         "A4 = ${settings.a4Hz} Hz",
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextHi,
                         textAlign = TextAlign.Center,
@@ -76,7 +76,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "The pitch every note is tuned against. 440 Hz is standard; some orchestras use 442, and some players prefer 432.",
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = TextLo,
                 )
             }
@@ -91,7 +91,7 @@ fun SettingsScreen(
                     settings.rememberTuning,
                     onSetRememberTuning,
                 )
-                HorizontalDivider(color = Surface2)
+                HorizontalDivider(color = Line)
                 SwitchRow(
                     "Keep screen awake",
                     "While the app is open. If the screen turns off, the metronome stops",
@@ -104,44 +104,44 @@ fun SettingsScreen(
         SectionLabel("Metronome")
         Card {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Text("Beat sound", fontSize = 16.sp, color = TextHi, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+                Text("Beat sound", fontSize = 15.sp, color = TextHi, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
                 Segmented(ClickSound.entries, m.sound, { it.label }) { s -> onMetronome { it.copy(sound = s) } }
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = Surface2)
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = Line)
                 SwitchRow("Volume boost", "Louder clicks, for playing along with an amp or drums", m.boost) { on ->
                     onMetronome { it.copy(boost = on) }
                 }
                 if (canVibrate) {
-                    HorizontalDivider(color = Surface2)
+                    HorizontalDivider(color = Line)
                     SwitchRow("Vibrate on each beat", null, m.vibrate) { on -> onMetronome { it.copy(vibrate = on) } }
                     if (m.vibrate) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-                            Text("Strength", fontSize = 14.sp, color = TextLo)
+                            Text("Strength", fontSize = 13.sp, color = TextLo)
                             Slider(
                                 value = m.vibrationStrength.toFloat(),
                                 onValueChange = { v -> onMetronome { it.copy(vibrationStrength = v.roundToInt()) } },
                                 valueRange = 1f..100f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = TextHi,
-                                    activeTrackColor = TextHi,
-                                    inactiveTrackColor = Surface2,
+                                    activeTrackColor = Blue,
+                                    inactiveTrackColor = LineStrong,
                                 ),
                                 modifier = Modifier.weight(1f).padding(start = 16.dp),
                             )
                         }
                     }
                 }
-                HorizontalDivider(color = Surface2)
+                HorizontalDivider(color = Line)
                 SwitchRow(
                     "Play over other audio",
                     "Keep music playing under the clicks instead of pausing it",
                     m.ignoreAudioFocus,
                 ) { on -> onMetronome { it.copy(ignoreAudioFocus = on) } }
-                HorizontalDivider(color = Surface2)
-                Text("Latency correction", fontSize = 16.sp, color = TextHi, modifier = Modifier.padding(top = 12.dp))
+                HorizontalDivider(color = Line)
+                Text("Latency correction", fontSize = 15.sp, color = TextHi, modifier = Modifier.padding(top = 12.dp))
                 Text(
                     "If the flash or vibration comes before you hear the click (some Bluetooth headphones), move it later.",
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = TextLo,
                 )
                 Stepper(
@@ -170,27 +170,27 @@ fun SettingsScreen(
         SectionLabel("Custom tunings")
         Card {
             for ((i, t) in settings.customTunings.withIndex()) {
-                if (i > 0) HorizontalDivider(color = Surface2)
+                if (i > 0) HorizontalDivider(color = Line)
                 Row(
                     Modifier.fillMaxWidth().clickable { onEditTuning(t) }.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(t.name, fontSize = 16.sp, color = TextHi)
+                        Text(t.name, fontSize = 15.sp, color = TextHi)
                         Text(
                             "${t.instrument.label} · " + t.strings.joinToString(" ") { it.name(t.flats) },
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             color = TextLo,
                         )
                     }
-                    Text("Edit", fontSize = 13.sp, color = TextLo)
+                    Text("Edit", fontSize = 12.sp, color = TextLo)
                 }
             }
-            if (settings.customTunings.isNotEmpty()) HorizontalDivider(color = Surface2)
+            if (settings.customTunings.isNotEmpty()) HorizontalDivider(color = Line)
             Box(
                 Modifier.fillMaxWidth().clickable { onEditTuning(null) }.padding(16.dp),
             ) {
-                Text("+  New tuning", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextHi)
+                Text("+  New tuning", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextHi)
             }
         }
         Spacer(Modifier.height(24.dp))

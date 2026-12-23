@@ -2,24 +2,12 @@ package com.vathsa.tuner.ui
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.foundation.layout.offset
-import androidx.compose.material3.LocalTextStyle
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,30 +16,40 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vathsa.tuner.ListenState
@@ -61,12 +59,10 @@ import com.vathsa.tuner.dsp.NoteReading
 import com.vathsa.tuner.dsp.TunerEngine
 import com.vathsa.tuner.dsp.Tuning
 import com.vathsa.tuner.dsp.Tunings
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val BUTTON_WIDTH = 210.dp
 private val MENU_WIDTH = 300.dp
@@ -139,30 +135,29 @@ private fun TuningHeader(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             // Fixed size so it doesn't resize with the tuning name ("DADGAD" vs "Eb Standard").
-            NeuButton(
+            OutlineButton(
                 onClick = { open = true },
                 modifier = Modifier.size(width = BUTTON_WIDTH, height = 48.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = PillShape,
             ) {
                 Text(
                     selected?.name ?: "Chromatic",
-                    color = TextLo,
+                    color = TextHi,
                     style = LocalTextStyle.current.copy(
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         lineHeight = 18.sp,
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                     ),
                     modifier = Modifier.align(Alignment.Center),
                 )
-                // Heros has a tall ascent, so the letters sit ~0.1em below the line box's
-                // center; nudge the chevron down to match the visual center of the text.
-                Chevron(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).offset(y = 2.dp))
+                Chevron(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp))
             }
             DropdownMenu(
                 expanded = open,
                 onDismissRequest = { open = false },
-                containerColor = Surface1,
-                shape = RoundedCornerShape(12.dp),
+                containerColor = Bg,
+                shape = MenuShape,
+                border = BorderStroke(1.dp, BlueDark),
                 // The menu anchors to the button's left edge; with a fixed width we can shift
                 // it left by half the difference so it's centred under the (centred) button.
                 modifier = Modifier.width(MENU_WIDTH),
@@ -178,8 +173,8 @@ private fun TuningHeader(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
-                            color = TextLo.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                            color = TextLo,
+                            modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp),
                         )
                     }
                     val isSelected = t == selected
@@ -188,14 +183,14 @@ private fun TuningHeader(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     t?.name ?: "Chromatic",
-                                    fontSize = 16.sp,
-                                    color = if (isSelected) TextHi else TextLo,
-                                    modifier = Modifier.width(130.dp),
+                                    fontSize = 15.sp,
+                                    color = TextHi,
+                                    modifier = Modifier.width(130.dp).wrapContentWidth(Alignment.Start).blueUnderline(isSelected),
                                 )
                                 Text(
                                     t?.let { tt -> tt.strings.joinToString(" ") { it.name(tt.flats) } } ?: "",
-                                    fontSize = 13.sp,
-                                    color = TextLo.copy(alpha = 0.6f),
+                                    fontSize = 12.sp,
+                                    color = TextLo,
                                 )
                             }
                         },
@@ -211,15 +206,16 @@ private fun TuningHeader(
         Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (selected == null) {
-                Text("Any note", fontSize = 16.sp, color = TextLo)
+                Text("Any note", fontSize = 15.sp, color = TextLo)
             } else {
                 for (n in selected.strings) {
                     val on = n == activeNote
                     Text(
                         n.name(selected.flats),
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                         color = if (on) TextHi else TextLo,
+                        modifier = Modifier.blueUnderline(on),
                     )
                 }
             }
@@ -316,7 +312,7 @@ private fun TunerDisplay(reading: NoteReading?, provisional: NoteReading?, updat
                         shown.note.octave.toString(),
                         fontSize = 28.sp,
                         color = color.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(bottom = 18.dp, start = 4.dp),
+                        modifier = Modifier.padding(bottom = 29.dp, start = 4.dp),
                     )
                 }
             }
@@ -330,7 +326,7 @@ private fun TunerDisplay(reading: NoteReading?, provisional: NoteReading?, updat
                 provisional != null -> "·  ·  ·" // listening; cents follow once confirmed
                 else -> "Pluck a string"
             },
-            fontSize = 18.sp,
+            fontSize = 16.sp,
             color = if (cents != null) noteColor else TextLo,
         )
     }
@@ -345,19 +341,11 @@ private fun PermissionPrompt(permanentlyDenied: Boolean, onRequest: () -> Unit, 
             else "The tuner listens to your guitar. Audio never leaves the phone.",
         )
         Spacer(Modifier.height(24.dp))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Surface2)
-                .clickable(onClick = if (permanentlyDenied) onOpenSettings else onRequest)
-                .padding(horizontal = 28.dp, vertical = 14.dp),
-        ) {
-            Text(
-                if (permanentlyDenied) "Open settings" else "Allow microphone",
-                fontWeight = FontWeight.SemiBold,
-                color = TextHi,
-            )
-        }
+        PillButton(
+            if (permanentlyDenied) "Open settings" else "Allow microphone",
+            primary = true,
+            onClick = if (permanentlyDenied) onOpenSettings else onRequest,
+        )
     }
 }
 
@@ -366,11 +354,11 @@ private fun Message(title: String, body: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextHi)
         Spacer(Modifier.height(8.dp))
-        Text(body, fontSize = 16.sp, color = TextLo, textAlign = TextAlign.Center)
+        Text(body, fontSize = 15.sp, color = TextLo, textAlign = TextAlign.Center)
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF0A0A0F, heightDp = 780)
+@Preview(showBackground = true, backgroundColor = 0xFF000000, heightDp = 780)
 @Composable
 private fun TunerScreenPreview() {
     val f = 83.1 // low E, ~15 cents sharp

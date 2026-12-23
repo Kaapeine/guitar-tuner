@@ -32,6 +32,8 @@ import java.io.BufferedOutputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -93,13 +95,32 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         val monitorBlocked get() = AudioRoutes.isSpeaker(output)
     }
 
+    /** Engine settings to experiment with, and what they give. Shown in debug builds. */
+    data class Diagnostics(
+        val preset: NativeEngine.InputPreset,
+        val bufferBursts: Int = DEFAULT_BURSTS,
+        val info: NativeEngine.Info? = null,
+        /** Measured round trips on the current route and settings, oldest first. */
+        val history: List<LatencyStore.Entry> = emptyList(),
+        val lastMeasurement: LatencyCalibration.Result? = null,
+    )
+
     private val _import = MutableStateFlow(Import())
     val import: StateFlow<Import> = _import.asStateFlow()
 
     private val _player = MutableStateFlow<Player?>(null)
     val player: StateFlow<Player?> = _player.asStateFlow()
 
+    private val _inputDb = MutableStateFlow(MIN_DB)
+
+    /** Mic peak in dBFS, with a slow fall so a meter is readable. Apart from [player]: it changes 30 times a second. */
+    val inputDb: StateFlow<Float> = _inputDb.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow(Diagnostics(defaultPreset()))
+    val diagnostics: StateFlow<Diagnostics> = _diagnostics.asStateFlow()
+
     private var engineStarted = false
+    private var engineError: String? = null
     private var poll: Job? = null
     private var importJob: Job? = null
     private var recJob: Job? = null
@@ -177,12 +198,9 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     /** The practice screen is showing and the mic is granted: run the engine. */
     fun enter() {
         if (engineStarted) return
-        val preset = if (audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true") {
-            NativeEngine.InputPreset.Unprocessed
-        } else {
-            NativeEngine.InputPreset.VoiceRecognition
-        }
-        engineStarted = NativeEngine.start(preset, BUFFER_BURSTS) == null
+        val err = NativeEngine.start(_diagnostics.value.preset, _diagnostics.value.bufferBursts)
+        engineStarted = err == null
+        engineError = err?.let { "Couldn't start audio (Oboe error $it)" }
         if (engineStarted) {
             applyMix()
             startPolling()
@@ -197,6 +215,30 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         poll?.cancel()
         NativeEngine.stop()
         engineStarted = false
+        _inputDb.value = MIN_DB
+    }
+
+    private fun defaultPreset() =
+        if (audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true") {
+            NativeEngine.InputPreset.Unprocessed
+        } else {
+            NativeEngine.InputPreset.VoiceRecognition
+        }
+
+    fun setPreset(preset: NativeEngine.InputPreset) = reconfigure { it.copy(preset = preset) }
+
+    fun setBufferBursts(n: Int) = reconfigure { it.copy(bufferBursts = n.coerceIn(1, MAX_BURSTS)) }
+
+    /** Changes the engine's settings, which takes a restart (and pauses the song). */
+    private fun reconfigure(transform: (Diagnostics) -> Diagnostics) {
+        val p = _player.value
+        if (p?.measuring == true || recJob?.isActive == true) return
+        _diagnostics.update { transform(it).copy(lastMeasurement = null) }
+        if (engineStarted) {
+            leave()
+            enter()
+            engineError?.let { e -> _player.update { it?.copy(message = e) } }
+        }
     }
 
     // --- Player ---
@@ -296,7 +338,11 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun play(): Boolean {
         val p = _player.value ?: return false
-        if (!p.loaded || !engineStarted) return false
+        if (!p.loaded) return false
+        if (!engineStarted) {
+            _player.update { it?.copy(message = engineError ?: "Practice needs microphone access") }
+            return false
+        }
         if (!holdsFocus) {
             if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
             holdsFocus = true
@@ -376,7 +422,16 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setMonitor(on: Boolean) {
-        _player.update { it?.copy(monitor = on && !it.monitorBlocked) }
+        _player.update {
+            it?.copy(
+                monitor = on && !it.monitorBlocked,
+                message = if (on && it.monitorBlocked) {
+                    "Plug in wired or USB headphones to hear yourself: through the speaker it would feed back."
+                } else {
+                    it.message
+                },
+            )
+        }
         applyMix()
     }
 
@@ -389,7 +444,8 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         val p = _player.value
         fun gain(db: Float) = 10f.pow(db / 20f)
         fun gain(part: Part) = if (part.on) gain(part.db) else 0f
-        NativeEngine.setSongGain(gain(p?.songDb ?: 0f))
+        // Once there are stems, their faders replace the song's.
+        NativeEngine.setSongGain(if (p == null || p.stems.isNotEmpty()) 1f else if (p.rest.on) gain(p.songDb) else 0f)
         NativeEngine.setStemMix(gain(p?.rest ?: Part()), p?.stems.orEmpty().values.map(::gain).toFloatArray())
         NativeEngine.setTakeGain(if (p?.hearTake != false) gain(p?.takeDb ?: 0f) else 0f)
         NativeEngine.setMonitor(p?.monitor == true, gain(p?.monitorDb ?: 0f))
@@ -408,7 +464,8 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
             _player.update { it?.copy(measuring = true, message = null) }
             val info = NativeEngine.info()
             val result = AudioRoutes.measure(info.sampleRate)
-            val key = AudioRoutes.key(audioManager, info, BUFFER_BURSTS)
+            val key = AudioRoutes.key(audioManager, info, _diagnostics.value.bufferBursts)
+            _diagnostics.update { it.copy(lastMeasurement = result) }
             val message = when {
                 result is LatencyCalibration.Result.Measured && key != null -> {
                     latencies.add(key, LatencyStore.Entry(result.lagFrames, result.sampleRate, System.currentTimeMillis()))
@@ -429,7 +486,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         val out = AudioRoutes.device(audioManager, info.outDeviceId, output = true)
         val inp = AudioRoutes.device(audioManager, info.inDeviceId, output = false)
         val name = "${out?.name ?: "?"} → ${inp?.name ?: "?"}"
-        AudioRoutes.key(out, inp, info, BUFFER_BURSTS)?.let(latencies::latest)?.let {
+        AudioRoutes.key(out, inp, info, _diagnostics.value.bufferBursts)?.let(latencies::latest)?.let {
             return Timing(it.frames, calibrated = true, route = name)
         }
         // Not measured here: Android's own estimate (on the speaker it was ~15 ms short).
@@ -550,6 +607,10 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         poll = viewModelScope.launch {
             var tick = 0
             while (isActive) {
+                val peak = NativeEngine.takeInputPeak()
+                val db = if (peak > 0f) 20 * log10(peak) else MIN_DB
+                // Instant rise, ~20 dB/s fall.
+                _inputDb.update { max(db, it - 20f * POLL_MS / 1000f).coerceIn(MIN_DB, 0f) }
                 val p = _player.value
                 if (p != null && p.loaded) {
                     val st = NativeEngine.playerState()
@@ -562,6 +623,12 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
                     val info = NativeEngine.info()
                     val out = AudioRoutes.device(audioManager, info.outDeviceId, output = true)
                     _player.update { it?.copy(output = out, timing = if (it.recording) it.timing else timing()) }
+                    if (BuildConfig.DEBUG) {
+                        _diagnostics.update { d ->
+                            val key = AudioRoutes.key(audioManager, info, d.bufferBursts)
+                            d.copy(info = info, history = key?.let(latencies::history).orEmpty())
+                        }
+                    }
                     if (AudioRoutes.isSpeaker(out) && _player.value?.monitor == true) setMonitor(false)
                 }
                 delay(POLL_MS)
@@ -577,7 +644,11 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         const val MAX_TRANSPOSE = 12
         const val POLL_MS = 33L
 
-        /** Output buffer for practice: 2 bursts leaves headroom for the pitch shifter. */
-        const val BUFFER_BURSTS = 2
+        /** Output buffer: 2 bursts leaves headroom for the pitch shifter. */
+        const val DEFAULT_BURSTS = 2
+        const val MAX_BURSTS = 8
+
+        /** Bottom of the input meter. */
+        const val MIN_DB = -60f
     }
 }

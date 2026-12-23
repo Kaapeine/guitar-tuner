@@ -1,9 +1,8 @@
 package com.vathsa.tuner.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -21,11 +20,10 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -33,12 +31,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The app's tools, in switcher order. */
-enum class Tool(val label: String) { Tuner("Tuner"), Metronome("Metronome"), Practice("Practice"), Monitor("Monitor") }
+enum class Tool(val label: String) { Tuner("Tuner"), Metronome("Metronome"), Practice("Practice") }
 
 /** Menu button (three lines) at the top-left of every tool screen; opens the sidebar. */
 @Composable
@@ -54,6 +51,8 @@ fun BoxScope.MenuButton(onClick: () -> Unit) {
     }
 }
 
+private val DrawerShape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp)
+
 /**
  * The sidebar: the logo, every tool, then Settings. The current tool is marked with a filled lamp
  * (the app's repeated circle), the others with an outline.
@@ -61,15 +60,15 @@ fun BoxScope.MenuButton(onClick: () -> Unit) {
 @Composable
 fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit) {
     ModalDrawerSheet(
-        drawerContainerColor = Surface1,
-        drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
-        modifier = Modifier.width(280.dp),
+        drawerContainerColor = Bg,
+        drawerShape = DrawerShape,
+        modifier = Modifier.width(280.dp).border(1.dp, BlueDark, DrawerShape),
     ) {
         Box(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
             LissajousLogo(Modifier.size(40.dp))
         }
         for (t in Tool.entries) DrawerRow(t.label, selected = t == current) { onTool(t) }
-        HorizontalDivider(color = Surface2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+        HorizontalDivider(color = Line, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         DrawerRow("Settings", selected = false, lamp = false, onClick = onSettings)
     }
 }
@@ -80,8 +79,7 @@ private fun DrawerRow(label: String, selected: Boolean, lamp: Boolean = true, on
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (selected) Surface2 else Color.Transparent)
+            .clip(CardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -89,13 +87,13 @@ private fun DrawerRow(label: String, selected: Boolean, lamp: Boolean = true, on
         if (lamp) {
             Canvas(Modifier.size(12.dp)) {
                 val r = size.minDimension / 2 - 1.dp.toPx()
-                if (selected) drawCircle(TextHi, r) else drawCircle(TextLo, r, style = Stroke(1.5.dp.toPx()))
+                if (selected) drawCircle(Blue, r) else drawCircle(TextLo, r, style = Stroke(1.5.dp.toPx()))
             }
         } else {
             Spacer(Modifier.size(12.dp))
         }
         Spacer(Modifier.width(16.dp))
-        Text(label, fontSize = 16.sp, color = if (selected) TextHi else TextLo)
+        Text(label, fontSize = 15.sp, color = TextHi, modifier = Modifier.blueUnderline(selected))
     }
 }
 
@@ -120,7 +118,7 @@ fun FaceIcon(showPendulum: Boolean, locked: Boolean, color: Color = TextLo) {
             drawCircle(color, w * 0.42f, style = Stroke(line))
             drawCircle(color, w * 0.07f, Offset(w * 0.5f, w * 0.22f))
         }
-        if (locked) drawCircle(TextHi, w * 0.09f, Offset(w * 0.92f, w * 0.1f))
+        if (locked) drawCircle(Blue, w * 0.09f, Offset(w * 0.92f, w * 0.1f))
     }
 }
 
@@ -129,10 +127,10 @@ fun FaceIcon(showPendulum: Boolean, locked: Boolean, color: Color = TextLo) {
 fun ProSheetContent(feature: String, description: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
         Text("$feature is part of Pro", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextHi)
-        Text(description, fontSize = 14.sp, color = TextLo, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+        Text(description, fontSize = 13.sp, color = TextLo, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
         Text(
             "Pro also includes the full tuning library, custom tunings and the advanced metronome. One-time purchase.",
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             color = TextLo,
             modifier = Modifier.padding(bottom = 20.dp),
         )

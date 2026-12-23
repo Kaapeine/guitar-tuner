@@ -18,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,11 +72,12 @@ fun TuningEditorScreen(
             value = name,
             onValueChange = { name = it.take(CustomTunings.MAX_NAME_LENGTH) },
             singleLine = true,
+            shape = CardShape,
             placeholder = { Text("e.g. Open D", color = TextLo) },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = TextHi,
-                unfocusedBorderColor = Surface2,
+                focusedBorderColor = Blue,
+                unfocusedBorderColor = LineStrong,
                 cursorColor = TextHi,
                 focusedTextColor = TextHi,
                 unfocusedTextColor = TextHi,
@@ -100,12 +100,12 @@ fun TuningEditorScreen(
         SectionLabel("Strings, lowest first")
         Card {
             for ((i, n) in strings.withIndex()) {
-                if (i > 0) HorizontalDivider(color = Surface2)
+                if (i > 0) HorizontalDivider(color = Line)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("${strings.size - i}", fontSize = 13.sp, color = TextLo, modifier = Modifier.width(28.dp))
+                    Text("${strings.size - i}", fontSize = 12.sp, color = TextLo, modifier = Modifier.width(28.dp))
                     Text(
                         n.name(flats) + n.octave,
                         fontSize = 20.sp,
@@ -137,26 +137,20 @@ fun TuningEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Use flats", fontSize = 16.sp, color = TextHi)
-                    Text("Show Eb, Bb… instead of D#, A#…", fontSize = 13.sp, color = TextLo)
+                    Text("Use flats", fontSize = 15.sp, color = TextHi)
+                    Text("Show Eb, Bb… instead of D#, A#…", fontSize = 12.sp, color = TextLo)
                 }
                 Switch(
                     checked = flats,
                     onCheckedChange = { flats = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Bg,
-                        checkedTrackColor = TextHi,
-                        uncheckedThumbColor = TextLo,
-                        uncheckedTrackColor = Surface2,
-                        uncheckedBorderColor = Surface2,
-                    ),
+                    colors = switchColors(),
                 )
             }
         }
 
         Spacer(Modifier.height(24.dp))
         if (problem != null) {
-            Text(problem, fontSize = 14.sp, color = TextLo, modifier = Modifier.padding(bottom = 12.dp))
+            Text(problem, fontSize = 13.sp, color = TextLo, modifier = Modifier.padding(bottom = 12.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PillButton("Save", primary = true, enabled = problem == null) {

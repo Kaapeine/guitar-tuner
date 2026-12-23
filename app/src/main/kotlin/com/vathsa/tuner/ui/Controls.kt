@@ -1,12 +1,13 @@
 package com.vathsa.tuner.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,69 +19,58 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import com.vathsa.tuner.dsp.Accent
 
-// Neumorphism on a dark ground: surfaces are the background colour, shaped only by light
-// from the top-left (a faint highlight on that side) and shadow toward the bottom-right.
-
 /**
- * Raised from the background, flat: one soft dark shadow and a hairline edge. Light comes
- * from straight above, so shadows fall only downward: a sideways offset would give every
- * element visual weight on one side and make centred things look off-centre.
- */
-fun Modifier.raised(shape: Shape, elevation: Float = 1f): Modifier = this
-    .dropShadow(shape, Shadow(radius = (6 * elevation).dp, color = Color.Black.copy(alpha = 0.6f), offset = DpOffset(0.dp, (3 * elevation).dp)))
-    .clip(shape)
-    .background(Surface1)
-    .border(1.dp, Color.White.copy(alpha = 0.035f), shape)
-
-/** Pressed into the background, flat: a soft dark inner shadow only. */
-fun Modifier.pressed(shape: Shape): Modifier = this
-    .clip(shape)
-    .background(Bg)
-    .innerShadow(shape, Shadow(radius = 4.dp, color = Color.Black.copy(alpha = 0.6f), offset = DpOffset(0.dp, 2.dp)))
-
-/**
- * A hardware key: raised (higher with a bigger [elevation]), and pushed in while held or
- * while [latched].
+ * The design's button: a thin border over a faint fill, which turns blue while held or while
+ * [latched] (a mode that's on). [primary] fills it with blue: one per screen, for the main action.
+ * Disabled buttons fade as a whole, so their content needn't.
  */
 @Composable
-fun NeuButton(
+fun OutlineButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = CircleShape,
     enabled: Boolean = true,
     latched: Boolean = false,
-    elevation: Float = 1f,
+    primary: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val down by interaction.collectIsPressedAsState()
+    val fill by animateColorAsState(if (!primary) ButtonFill else if (down) BlueDark else Blue, tween(150), label = "fill")
+    val border by animateColorAsState(
+        if (primary) fill else if (down || latched) Blue else LineStrong, tween(150), label = "border",
+    )
     Box(
         modifier
-            .then(
-                if (down || latched) Modifier.pressed(shape) else Modifier.raised(shape, elevation),
-            )
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(shape)
+            .background(fill)
+            .border(if (latched && !primary) 2.dp else 1.dp, border, shape)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
         content = content,
     )
+}
+
+/** Small dot on a key: blue when what it controls is on. */
+@Composable
+fun Lamp(on: Boolean, size: Dp = 6.dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(if (on) Blue else LineStrong))
 }
 
 /**

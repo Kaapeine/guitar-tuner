@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -33,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vathsa.tuner.ui.Surface1
 import com.vathsa.tuner.ui.TextHi
 import com.vathsa.tuner.ui.TextLo
 import androidx.compose.runtime.getValue
@@ -46,7 +46,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import com.vathsa.tuner.ui.LissajousIntro
 import com.vathsa.tuner.ui.MetronomeScreen
-import com.vathsa.tuner.ui.MonitorScreen
 import com.vathsa.tuner.ui.PracticeLibraryScreen
 import com.vathsa.tuner.ui.PracticePlayerScreen
 import com.vathsa.tuner.ui.Tool
@@ -67,19 +66,17 @@ import com.vathsa.tuner.ui.TunerScreen
 import com.vathsa.tuner.ui.TuningEditorScreen
 import com.vathsa.tuner.ui.TunerTheme
 
-private enum class Screen { Tuner, Metronome, Practice, Monitor, Settings, EditTuning }
+private enum class Screen { Tuner, Metronome, Practice, Settings, EditTuning }
 
 private fun Tool.screen() = when (this) {
     Tool.Tuner -> Screen.Tuner
     Tool.Metronome -> Screen.Metronome
     Tool.Practice -> Screen.Practice
-    Tool.Monitor -> Screen.Monitor
 }
 
 class MainActivity : ComponentActivity() {
     private val vm: TunerViewModel by viewModels()
     private val metronome: MetronomeViewModel by viewModels()
-    private val monitor: MonitorViewModel by viewModels()
     private val practice: PracticeViewModel by viewModels()
 
     /** Leaving the app stops the metronome (no background playback yet); rotating doesn't. */
@@ -87,14 +84,15 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             metronome.stop()
-            monitor.stop()
             practice.leave()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Always light icons: the app is black whatever the phone's theme.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
 
         // Only on a cold start, when the system splash has just shown the icon.
         val coldStart = savedInstanceState == null &&
@@ -142,9 +140,8 @@ class MainActivity : ComponentActivity() {
                 }
                 // The metronome never plays alongside the tuner; it keeps going in Settings,
                 // so sound and vibration changes can be heard as they're made.
-                // The monitor engine owns the audio devices only while its screen shows.
                 LaunchedEffect(screen) {
-                    if (screen == Screen.Tuner || screen == Screen.Monitor || screen == Screen.Practice) metronome.stop()
+                    if (screen == Screen.Tuner || screen == Screen.Practice) metronome.stop()
                 }
                 val selectTool = { t: Tool ->
                     screen = t.screen()
@@ -180,7 +177,7 @@ class MainActivity : ComponentActivity() {
                 ModalNavigationDrawer(
                     drawerState = drawer,
                     gesturesEnabled = drawer.isOpen,
-                    scrimColor = Color.Black.copy(alpha = 0.5f),
+                    scrimColor = Color.Black.copy(alpha = 0.7f),
                     drawerContent = {
                         AppDrawer(
                             current = currentTool,
@@ -245,8 +242,7 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
                     }
                     Screen.Practice -> Box(Modifier.fillMaxSize()) {
-                        // Releases the engine when switching away. Compose runs this before the
-                        // next screen's effects, so that screen can start the engine afterwards.
+                        // Releases the engine when switching away.
                         DisposableEffect(Unit) { onDispose { practice.leave() } }
                         val micGranted by vm.permission.collectAsStateWithLifecycle()
                         val player by practice.player.collectAsStateWithLifecycle()
@@ -264,6 +260,10 @@ class MainActivity : ComponentActivity() {
                             val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
                             PracticePlayerScreen(
                                 player = p,
+                                inputDb = practice.inputDb,
+                                diagnostics = if (BuildConfig.DEBUG) practice.diagnostics else null,
+                                onPreset = practice::setPreset,
+                                onBufferBursts = practice::setBufferBursts,
                                 separating = separating,
                                 separateError = failure?.takeIf { it.songId == p.song.id }?.message,
                                 onSeparate = { stems ->
@@ -305,6 +305,7 @@ class MainActivity : ComponentActivity() {
                             }
                             PracticeLibraryScreen(
                                 songs = songs,
+                                library = practice.library,
                                 import = import,
                                 micGranted = micGranted,
                                 onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
@@ -316,24 +317,6 @@ class MainActivity : ComponentActivity() {
                             )
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
                         }
-                    }
-                    Screen.Monitor -> Box(Modifier.fillMaxSize()) {
-                        DisposableEffect(Unit) { onDispose { monitor.stop() } }
-                        val state by monitor.state.collectAsStateWithLifecycle()
-                        val micGranted by vm.permission.collectAsStateWithLifecycle()
-                        MonitorScreen(
-                            state = state,
-                            micGranted = micGranted,
-                            onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
-                            onStart = monitor::start,
-                            onStop = monitor::stop,
-                            onMonitor = monitor::setMonitor,
-                            onGainDb = monitor::setGainDb,
-                            onCalibrate = monitor::calibrate,
-                            onPreset = monitor::setPreset,
-                            onBufferBursts = monitor::setBufferBursts,
-                        )
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
                     }
                     Screen.Settings -> {
                         SettingsScreen(

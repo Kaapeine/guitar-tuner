@@ -2,8 +2,6 @@ package com.vathsa.tuner.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +19,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +30,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -66,7 +60,6 @@ private const val ARC_START = 135f
 private const val ARC_SWEEP = 270f
 private const val ARC_LEDS = 45
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MetronomeScreen(
     prefs: MetronomePrefs,
@@ -123,14 +116,14 @@ fun MetronomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {
-            NeuButton({ onBeatsPerBar(prefs.beatsPerBar - 1) }, Modifier.size(32.dp), enabled = prefs.beatsPerBar > 1) {
+            OutlineButton({ onBeatsPerBar(prefs.beatsPerBar - 1) }, Modifier.size(32.dp), enabled = prefs.beatsPerBar > 1) {
                 MinusIcon(Modifier.size(12.dp))
             }
             // Hug the lamps; take the leftover width only when a long bar needs it.
             Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.Center) {
                 BeatLeds(prefs.pattern, clock.lit, onCycleAccent)
             }
-            NeuButton(
+            OutlineButton(
                 { onBeatsPerBar(prefs.beatsPerBar + 1) }, Modifier.size(32.dp),
                 enabled = prefs.beatsPerBar < MetronomeRenderer.MAX_BEATS_PER_BAR,
             ) {
@@ -166,16 +159,16 @@ fun MetronomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
             ) {
-                NeuButton({ onBpm(prefs.bpm - 1) }, Modifier.size(36.dp), enabled = prefs.bpm > MetronomeRenderer.MIN_BPM) {
+                OutlineButton({ onBpm(prefs.bpm - 1) }, Modifier.size(36.dp), enabled = prefs.bpm > MetronomeRenderer.MIN_BPM) {
                     MinusIcon(Modifier.size(12.dp))
                 }
-                NeuButton(
+                OutlineButton(
                     onToggle, Modifier.size(width = 112.dp, height = 56.dp),
-                    shape = RoundedCornerShape(28.dp), latched = playing, elevation = 2f,
+                    shape = PillShape, primary = true,
                 ) {
                     PlayPauseGlyph(playing, TextHi, Modifier.size(18.dp))
                 }
-                NeuButton({ onBpm(prefs.bpm + 1) }, Modifier.size(36.dp), enabled = prefs.bpm < MetronomeRenderer.MAX_BPM) {
+                OutlineButton({ onBpm(prefs.bpm + 1) }, Modifier.size(36.dp), enabled = prefs.bpm < MetronomeRenderer.MAX_BPM) {
                     PlusIcon(Modifier.size(12.dp))
                 }
             }
@@ -189,8 +182,8 @@ fun MetronomeScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             ModeKey("Trainer", on = prefs.trainerOn) { sheet = Practice.Trainer }
-            NeuButton(onTap, Modifier.size(width = 72.dp, height = 40.dp), shape = RoundedCornerShape(20.dp)) {
-                Text("Tap", fontSize = 14.sp, color = TextHi)
+            OutlineButton(onTap, Modifier.size(width = 72.dp, height = 40.dp), shape = PillShape) {
+                Text("Tap", fontSize = 13.sp, color = TextHi)
             }
             ModeKey("Gap", on = prefs.gapOn) { sheet = Practice.Gap }
         }
@@ -199,7 +192,7 @@ fun MetronomeScreen(
     }
 
     if (proSheet) {
-        ModalBottomSheet(onDismissRequest = { proSheet = false }, containerColor = Surface1) {
+        PanelSheet({ proSheet = false }) {
             ProSheetContent(
                 "Pendulum",
                 "A wind-up pendulum metronome: drag the weight along the tempo scale, flick it to start.",
@@ -208,7 +201,7 @@ fun MetronomeScreen(
     }
 
     sheet?.let { which ->
-        ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Surface1) {
+        PanelSheet({ sheet = null }) {
             when (which) {
                 Practice.Trainer -> TrainerSheet(prefs, onUpdate)
                 Practice.Gap -> GapSheet(prefs, onUpdate)
@@ -225,14 +218,15 @@ private enum class Practice { Trainer, Gap }
  * label centred in the rest of the key, so "Gap" and "Trainer" both sit naturally.
  */
 @Composable
-private fun ModeKey(label: String, on: Boolean, onClick: () -> Unit) {
-    NeuButton(onClick, Modifier.size(width = 104.dp, height = 40.dp), shape = RoundedCornerShape(20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(if (on) Color.White else Color(0xFF333333)))
+fun ModeKey(label: String, on: Boolean, onClick: () -> Unit) {
+    OutlineButton(onClick, Modifier.size(width = 104.dp, height = 40.dp), shape = PillShape) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Lamp(on)
             Text(
                 label,
-                fontSize = 14.sp,
-                color = if (on) TextHi else TextLo,
+                fontSize = 13.sp,
+                color = TextHi,
+                maxLines = 1,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
@@ -241,7 +235,7 @@ private fun ModeKey(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * Endless tempo knob in a recessed well. Turn it (anywhere on the dial) to change tempo,
+ * Endless tempo knob. Turn it (anywhere on the dial) to change tempo,
  * [DEG_PER_BPM] degrees per BPM with a haptic tick each step; tap it to start or stop.
  * The LED arc around it shows where the tempo sits in the range and pulses on each beat.
  */
@@ -254,7 +248,6 @@ private fun TempoDial(bpm: Double, target: Int?, flash: () -> Float, onBpm: (Int
         Box(
             Modifier
                 .size(size)
-                .pressed(CircleShape)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -302,7 +295,7 @@ private fun TempoDial(bpm: Double, target: Int?, flash: () -> Float, onBpm: (Int
                 val r = this.size.minDimension / 2
                 val fraction = ((bpm - MetronomeRenderer.MIN_BPM) / (MetronomeRenderer.MAX_BPM - MetronomeRenderer.MIN_BPM)).toFloat()
                 val f = flash()
-                val lit = lerp(Color(0xFFBDBDBD), Color.White, f)
+                val lit = lerp(Blue, Color.White, f)
                 for (i in 0 until ARC_LEDS) {
                     val t = i / (ARC_LEDS - 1f)
                     val rad = Math.toRadians((ARC_START + ARC_SWEEP * t).toDouble())
@@ -310,13 +303,12 @@ private fun TempoDial(bpm: Double, target: Int?, flash: () -> Float, onBpm: (Int
                     val on = t <= fraction + 1e-4f
                     val a = center + dir * (r * 0.86f)
                     val b = center + dir * (r * 0.93f)
-                    if (on && f > 0.02f) drawLine(Color.White.copy(alpha = 0.12f * f), a, b, strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
-                    drawLine(if (on) lit else Color(0xFF2C2C2C), a, b, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(if (on) lit else LineStrong, a, b, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
                 }
             }
-            // The knob: raised, with a knurled rim and an indicator that turn with the tempo.
+            // The knob: an outline, with a knurled rim and an indicator that turn with the tempo.
             val knob = size * 0.68f
-            Box(Modifier.size(knob).raised(CircleShape, elevation = 1.5f))
+            Box(Modifier.size(knob).bordered(CircleShape, LineStrong))
             Canvas(
                 Modifier.size(knob).graphicsLayer { rotationZ = ((currentBpm - MetronomeRenderer.MIN_BPM) * DEG_PER_BPM).toFloat() },
             ) {
@@ -324,9 +316,9 @@ private fun TempoDial(bpm: Double, target: Int?, flash: () -> Float, onBpm: (Int
                 for (i in 0 until 90) {
                     val rad = Math.toRadians(i * 4.0)
                     val dir = Offset(cos(rad).toFloat(), sin(rad).toFloat())
-                    drawLine(Color.Black.copy(alpha = 0.35f), center + dir * (r * 0.90f), center + dir * (r * 0.97f), 1.2.dp.toPx())
+                    drawLine(Line, center + dir * (r * 0.90f), center + dir * (r * 0.97f), 1.2.dp.toPx())
                 }
-                // Indicator dimple at 12 o'clock.
+                // Indicator dot at 12 o'clock.
                 val dot = Offset(center.x, center.y - r * 0.78f)
                 drawCircle(TextHi, radius = 3.5.dp.toPx(), center = dot)
             }
@@ -344,13 +336,13 @@ private fun TempoDial(bpm: Double, target: Int?, flash: () -> Float, onBpm: (Int
             )
             Text(
                 if (target != null) "bpm → $target" else "bpm",
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 color = TextLo,
                 modifier = Modifier.offset(y = (-50).dp),
             )
             Text(
                 tempoName(bpm),
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontStyle = FontStyle.Italic,
                 color = TextLo,
                 modifier = Modifier.offset(y = 50.dp),
@@ -400,9 +392,9 @@ private fun GapSheet(prefs: MetronomePrefs, onUpdate: ((MetronomePrefs) -> Metro
 }
 
 @Composable
-private fun SheetTitle(title: String, description: String) {
+fun SheetTitle(title: String, description: String) {
     Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextHi)
-    Text(description, fontSize = 13.sp, color = TextLo, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+    Text(description, fontSize = 12.sp, color = TextLo, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
 }
 
 private fun bars(n: Int) = if (n == 1) "1 bar" else "$n bars"
@@ -411,9 +403,9 @@ private fun bars(n: Int) = if (n == 1) "1 bar" else "$n bars"
 @Composable
 fun Stepper(label: String, value: String, canDown: Boolean, canUp: Boolean, step: Int = 1, onStep: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 15.sp, color = TextLo, modifier = Modifier.weight(1f))
+        Text(label, fontSize = 14.sp, color = TextLo, modifier = Modifier.weight(1f))
         StepButton("−", enabled = canDown) { onStep(-step) }
-        Text(value, fontSize = 15.sp, color = TextHi, textAlign = TextAlign.Center, modifier = Modifier.width(96.dp))
+        Text(value, fontSize = 14.sp, color = TextHi, textAlign = TextAlign.Center, modifier = Modifier.width(96.dp))
         StepButton("+", enabled = canUp) { onStep(step) }
     }
 }
