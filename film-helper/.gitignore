@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+Film Helper.app/
+# Videos, and the paired phones.
+takes/
+.paired.json

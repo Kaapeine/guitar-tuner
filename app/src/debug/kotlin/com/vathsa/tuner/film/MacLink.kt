@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
-/** A Mac running guitar-video/server.py. */
+/** A Mac running film-helper/server.py. */
 data class Mac(val name: String, val host: String, val port: Int)
 
 /** The Mac answered, but refused. */
