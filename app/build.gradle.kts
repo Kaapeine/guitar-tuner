@@ -108,4 +108,9 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+    // The Film screen (src/debug).
+    debugImplementation(libs.camera.camera2)
+    debugImplementation(libs.camera.lifecycle)
+    debugImplementation(libs.camera.video)
+    debugImplementation(libs.camera.view)
 }

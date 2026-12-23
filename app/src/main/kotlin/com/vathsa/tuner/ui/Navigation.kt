@@ -55,10 +55,10 @@ private val DrawerShape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp)
 
 /**
  * The sidebar: the logo, every tool, then Settings. The current tool is marked with a filled lamp
- * (the app's repeated circle), the others with an outline.
+ * (the app's repeated circle), the others with an outline. [onFilm] is null except in debug builds.
  */
 @Composable
-fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit) {
+fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit, onFilm: (() -> Unit)? = null) {
     ModalDrawerSheet(
         drawerContainerColor = Bg,
         drawerShape = DrawerShape,
@@ -68,6 +68,7 @@ fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit) {
             LissajousLogo(Modifier.size(40.dp))
         }
         for (t in Tool.entries) DrawerRow(t.label, selected = t == current) { onTool(t) }
+        if (onFilm != null) DrawerRow("Film (debug)", selected = false, onClick = onFilm)
         HorizontalDivider(color = Line, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         DrawerRow("Settings", selected = false, lamp = false, onClick = onSettings)
     }

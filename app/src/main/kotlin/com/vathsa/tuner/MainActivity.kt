@@ -186,6 +186,15 @@ class MainActivity : ComponentActivity() {
                                 scope.launch { drawer.close() }
                                 showSettings()
                             },
+                            onFilm = if (BuildConfig.DEBUG) {
+                                {
+                                    scope.launch { drawer.close() }
+                                    // By name: the screen only exists in debug builds (src/debug).
+                                    startActivity(Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity"))
+                                }
+                            } else {
+                                null
+                            },
                         )
                     },
                 ) {
