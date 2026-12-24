@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +42,13 @@ enum class Tool(val label: String) { Tuner("Tuner"), Metronome("Metronome"), Pra
 /** Menu button (three lines) at the top-left of every tool screen; opens the sidebar. */
 @Composable
 fun BoxScope.MenuButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.align(Alignment.TopStart).padding(top = 4.dp, start = 4.dp)) {
+    MenuButton(onClick, Modifier.align(Alignment.TopStart).padding(top = 4.dp, start = 4.dp))
+}
+
+/** The same button, for a screen that places it itself. */
+@Composable
+fun MenuButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = "Menu" }, enabled = enabled) {
         Canvas(Modifier.size(width = 20.dp, height = 14.dp)) {
             val line = 2.dp.toPx()
             for (y in listOf(0f, size.height / 2, size.height)) {
@@ -55,10 +63,11 @@ private val DrawerShape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp)
 
 /**
  * The sidebar: the logo, every tool, then Settings. The current tool is marked with a filled lamp
- * (the app's repeated circle), the others with an outline. [onFilm] is null except in debug builds.
+ * (the app's repeated circle), the others with an outline. [onFilm] is null except in debug builds;
+ * [current] is null on the Film screen itself.
  */
 @Composable
-fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit, onFilm: (() -> Unit)? = null) {
+fun AppDrawer(current: Tool?, onTool: (Tool) -> Unit, onSettings: () -> Unit, onFilm: (() -> Unit)? = null) {
     ModalDrawerSheet(
         drawerContainerColor = Bg,
         drawerShape = DrawerShape,
@@ -68,7 +77,7 @@ fun AppDrawer(current: Tool, onTool: (Tool) -> Unit, onSettings: () -> Unit, onF
             LissajousLogo(Modifier.size(40.dp))
         }
         for (t in Tool.entries) DrawerRow(t.label, selected = t == current) { onTool(t) }
-        if (onFilm != null) DrawerRow("Film (debug)", selected = false, onClick = onFilm)
+        if (onFilm != null) DrawerRow("Film", selected = current == null, onClick = onFilm)
         HorizontalDivider(color = Line, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
         DrawerRow("Settings", selected = false, lamp = false, onClick = onSettings)
     }

@@ -45,7 +45,13 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
         val front: Boolean = true,
         val mirror: Boolean = false,
         val minutesFree: Int = 0,
-    )
+        val settings: FilmSettings = FilmSettings(),
+        val camera: CameraAbility = CameraAbility(),
+    ) {
+        /** What will really be filmed: the settings, as far as the camera can. */
+        val resolution get() = camera.nearest(settings.resolution)
+        val videoBits get() = videoBits(settings.compression, resolution, camera.nearest(settings.rate))
+    }
 
     private val prefs = app.getSharedPreferences("film", Application.MODE_PRIVATE)
     private val link = MacLink(app)
@@ -56,7 +62,7 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
     private var stopWanted = false
 
     private val _state = MutableStateFlow(
-        State(front = prefs.getBoolean("front", true), mirror = prefs.getBoolean("mirror", false)),
+        State(front = prefs.getBoolean("front", true), mirror = prefs.getBoolean("mirror", false), settings = savedSettings()),
     )
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -95,7 +101,7 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
                 link.pair(m, code.trim())
                 say(null)
             } catch (e: IOException) {
-                say(if (e is MacError) e.message else "Couldn't reach the Mac")
+                say(if (e is MacError) e.message else "Couldn't reach the computer")
             }
             check(m)
         }
@@ -104,6 +110,34 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
     fun setFront(on: Boolean) = option("front", on) { it.copy(front = on) }
 
     fun setMirror(on: Boolean) = option("mirror", on) { it.copy(mirror = on) }
+
+    private fun savedSettings(): FilmSettings {
+        val d = FilmSettings()
+        return FilmSettings(
+            Resolution.entries.find { it.name == prefs.getString("resolution", null) } ?: d.resolution,
+            Compression.entries.find { it.name == prefs.getString("compression", null) } ?: d.compression,
+            FrameRate.entries.find { it.name == prefs.getString("rate", null) } ?: d.rate,
+            prefs.getBoolean("keepOriginals", d.keepOriginals),
+        )
+    }
+
+    fun setSettings(new: FilmSettings) {
+        if (_state.value.phase != Phase.Idle) return
+        prefs.edit()
+            .putString("resolution", new.resolution.name)
+            .putString("compression", new.compression.name)
+            .putString("rate", new.rate.name)
+            .putBoolean("keepOriginals", new.keepOriginals)
+            .apply()
+        _state.update { it.copy(settings = new) }
+        refreshFiles()
+    }
+
+    /** The camera was opened, and this is what it can do. */
+    fun setCamera(ability: CameraAbility) {
+        _state.update { it.copy(camera = ability) }
+        refreshFiles()
+    }
 
     private fun option(key: String, on: Boolean, change: (State) -> State) {
         if (_state.value.phase != Phase.Idle) return
@@ -121,16 +155,16 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(capture: VideoCapture<Recorder>) {
         val m = mac
-        if (m == null || _state.value.link != Link.Ready) return say("Connect to the Mac first")
+        if (m == null || _state.value.link != Link.Ready) return say("Connect to the computer first")
         stopWanted = false
         _state.update { it.copy(phase = Phase.Starting, message = null) }
         viewModelScope.launch {
             // The Mac first, so its audio covers the whole video.
             val take = try {
-                link.startTake(m)
+                link.startTake(m, _state.value.settings)
             } catch (e: IOException) {
                 _state.update { it.copy(phase = Phase.Idle) }
-                return@launch say(if (e is MacError) e.message else "Couldn't reach the Mac")
+                return@launch say(if (e is MacError) e.message else "Couldn't reach the computer")
             }
             if (stopWanted) return@launch finish(take, null)
             film(capture, take)
@@ -142,7 +176,8 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val file = File(dir, "$take.mp4")
         try {
-            recording = capture.output.prepareRecording(app, FileOutputOptions.Builder(file).build())
+            val output = FileOutputOptions.Builder(file).setDurationLimitMillis(MAX_MINUTES * 60_000L).build()
+            recording = capture.output.prepareRecording(app, output)
                 .withAudioEnabled() // only used to line the take up
                 .start(ContextCompat.getMainExecutor(app)) { event ->
                     when (event) {
@@ -160,6 +195,7 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
                                     "Nothing was filmed"
                                 }
                                 event.error == VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE -> "The phone is full, so filming stopped"
+                                event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED -> "Filming stopped at $MAX_MINUTES minutes, the longest a take can be"
                                 else -> null
                             }
                             viewModelScope.launch { finish(take, problem) }
@@ -191,8 +227,9 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
     private fun files() = dir.listFiles { f -> f.name.endsWith(".mp4") }.orEmpty().sortedBy { it.name }
 
     private fun refreshFiles() {
-        val free = dir.usableSpace / (VIDEO_BITS / 8 * 60L)
-        _state.update { it.copy(waiting = files().size, minutesFree = free.toInt()) }
+        val waiting = files().size
+        val space = dir.usableSpace
+        _state.update { it.copy(waiting = waiting, minutesFree = (space / (it.videoBits / 8 * 60L)).toInt()) }
     }
 
     /** Sends every take the Mac doesn't have, oldest first. */
@@ -213,14 +250,14 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
                         awaitResult(m, take)
                     } catch (e: IOException) {
                         Log.i(TAG, "$take: sent, result unknown: $e")
-                        say("Sent. Look for the result on the Mac.")
+                        say("Sent. Look for the result on the computer.")
                     }
                 } catch (e: MacError) {
                     say(e.message)
                     if (e.status == 401) return
                 } catch (e: IOException) {
                     Log.i(TAG, "$take: not sent: $e")
-                    return say("Couldn't send the take. It's safe on the phone, and will be sent when the Mac answers.")
+                    return say("Couldn't send the take. It's safe on the phone, and will be sent when the computer answers.")
                 }
             }
         } finally {
@@ -234,12 +271,12 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
             val r = link.result(m, take)
             when (r.optString("state")) {
                 "done" -> return say(
-                    if (r.optBoolean("weak")) "On the Mac, but the sync may be off: the phone could barely hear you"
-                    else "Synced and saved on the Mac",
+                    if (r.optBoolean("weak")) "On the computer, but the sync may be off: the phone could barely hear you"
+                    else "Synced and saved on the computer",
                 )
                 "error" -> return say(r.optString("message"))
-                "syncing" -> if (_state.value.phase == Phase.Idle) say("The Mac is syncing…")
-                else -> return say("Sent to the Mac")
+                "syncing" -> if (_state.value.phase == Phase.Idle) say("The computer is syncing…")
+                else -> return say("Sent to the computer")
             }
             delay(1_000)
         }
@@ -258,7 +295,7 @@ class FilmViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val TAG = "Film"
 
-        /** About half the stock camera's: the Mac compresses the result further anyway. */
-        const val VIDEO_BITS = 8_000_000
+        /** The Mac's own limit (MAX_SECONDS in film-helper/server.py) must be longer, or a take's end is silent. */
+        const val MAX_MINUTES = 30
     }
 }

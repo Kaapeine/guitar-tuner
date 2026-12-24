@@ -29,7 +29,9 @@ RATE = 16000
 HOP = 80  # 5 ms per frame
 WIN = 512
 BANDS = 24
-CRF = 28     # x265 quality: lower is better and bigger. 28 is ~8 MB a minute, VMAF 88.
+# x265 quality: lower is better and bigger. 28 is ~8 MB a minute at 1080p, VMAF 88. The app sends these names.
+QUALITY = {"small": 31, "balanced": 28, "high": 23}
+CRF = QUALITY["balanced"]
 WEAK = 1.3  # below this confidence, the match may be wrong
 TAKES = Path(__file__).resolve().parent / "takes"
 
@@ -228,7 +230,7 @@ def check_level(path, device):
     """Peak level in dB; raises if the recording is silent."""
     peak = np.abs(load(path)).max()
     if peak < 1e-3:
-        raise SyncError(f"The Mac's recording is silent. Check that Ableton's output is {device}, and that "
+        raise SyncError(f"The computer's recording is silent. Check that Ableton's output is {device}, and that "
                         "your terminal is allowed under System Settings > Privacy & Security > Microphone.")
     return 20 * np.log10(peak)
 
@@ -271,7 +273,7 @@ def ask_video():
         print("No file there, try again.")
 
 
-def combine(video, audio, out, mirror=False, original=False):
+def combine(video, audio, out, mirror=False, original=False, crf=CRF):
     """Write video with its sound replaced by audio; returns (offset, confidence)."""
     offset, confidence = find_offset(onsets(load(video)), onsets(load(audio)))
     duration = subprocess.run(
@@ -286,7 +288,7 @@ def combine(video, audio, out, mirror=False, original=False):
     else:
         # Flip the pixels: players and upload sites don't all honour a flip flag.
         picture = [*(["-vf", "hflip"] if mirror else []), "-c:v", "libx265", "-preset", "medium",
-                   "-crf", "16" if original else str(CRF), "-x265-params", "log-level=error",
+                   "-crf", "16" if original else str(crf), "-x265-params", "log-level=error",
                    "-tag:v", "hvc1", "-fps_mode", "passthrough"]
     subprocess.run(
         ["ffmpeg", "-v", "error", "-n", "-i", str(video), "-i", str(audio),

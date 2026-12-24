@@ -56,6 +56,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.vathsa.tuner.settings.MetronomeFace
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -79,6 +80,9 @@ class MainActivity : ComponentActivity() {
     private val metronome: MetronomeViewModel by viewModels()
     private val practice: PracticeViewModel by viewModels()
 
+    /** The tool (or [OPEN_SETTINGS]) picked in the Film screen's sidebar, until it's shown. */
+    private val toOpen = MutableStateFlow<String?>(null)
+
     /** Leaving the app stops the metronome (no background playback yet); rotating doesn't. */
     override fun onStop() {
         super.onStop()
@@ -90,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) toOpen.value = intent.getStringExtra(EXTRA_OPEN)
         // Always light icons: the app is black whatever the phone's theme.
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
@@ -149,6 +154,16 @@ class MainActivity : ComponentActivity() {
                     scope.launch { drawer.close() }
                     Unit
                 }
+                val open by toOpen.collectAsStateWithLifecycle()
+                LaunchedEffect(open) {
+                    val name = open ?: return@LaunchedEffect
+                    if (name == OPEN_SETTINGS) {
+                        if (screen != Screen.Settings && screen != Screen.EditTuning) showSettings()
+                    } else {
+                        Tool.entries.firstOrNull { it.name == name }?.let(selectTool)
+                    }
+                    toOpen.value = null
+                }
                 var asked by rememberSaveable { mutableStateOf(false) }
                 var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
 
@@ -190,7 +205,10 @@ class MainActivity : ComponentActivity() {
                                 {
                                     scope.launch { drawer.close() }
                                     // By name: the screen only exists in debug builds (src/debug).
-                                    startActivity(Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity"))
+                                    startActivity(
+                                        Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity")
+                                            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                                    )
                                 }
                             } else {
                                 null
@@ -378,6 +396,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_OPEN)?.let { toOpen.value = it }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("rec", false)) vm.toggleRecording()
         if ((BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "benchmark") && intent.getBooleanExtra("bench", false)) {
             vm.runBenchmark()
@@ -389,5 +408,11 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    companion object {
+        /** Intent extra: a [Tool]'s name, or [OPEN_SETTINGS]. */
+        const val EXTRA_OPEN = "open"
+        const val OPEN_SETTINGS = "Settings"
     }
 }

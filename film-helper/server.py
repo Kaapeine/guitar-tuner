@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -29,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 TOKENS = HERE / ".paired.json"
 SERVICE = "_guitartake._tcp"
 TAKE_ID = r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d"
-MAX_SECONDS = 30 * 60  # stop by itself if the phone disappears
+MAX_SECONDS = 31 * 60  # stop by itself if the phone disappears; the phone stops filming at 30 minutes
 MAX_VIDEO = 20 << 30
 MAX_TRIES = 5
 SURE = 2.0  # sync confidence needed to delete a take's original video and audio
@@ -40,6 +41,23 @@ def seconds(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
                           "-of", "csv=p=0", str(path)], check=True, capture_output=True, text=True).stdout
     return float(out.strip().strip(","))
+
+
+def wav_seconds(path):
+    with wave.open(str(path), "rb") as f:
+        return f.getnframes() / f.getframerate()
+
+
+def options(body):
+    """A take's settings from what the phone sent; anything missing or odd gets the default."""
+    try:
+        sent = json.loads(body or "{}")
+    except ValueError:
+        sent = None
+    sent = sent if isinstance(sent, dict) else {}
+    quality = sent.get("quality")
+    return {"quality": quality if isinstance(quality, str) and quality in sync.QUALITY else "balanced",
+            "keep": sent.get("keep") is True}
 
 
 class Helper:
@@ -87,7 +105,7 @@ class Helper:
 
     # --- Takes ---
 
-    def start(self):
+    def start(self, settings):
         with self.lock:
             self._finish()  # a take the phone never stopped
             take = time.strftime("%Y-%m-%d_%H-%M-%S")
@@ -95,6 +113,8 @@ class Helper:
                 time.sleep(0.2)
                 take = time.strftime("%Y-%m-%d_%H-%M-%S")
             self.recorder = sync.Recorder(self.device, sync.TAKES / f"{take}.wav")
+            # On disk, because the video may arrive after a restart.
+            (sync.TAKES / f"{take}.json").write_text(json.dumps(settings))
             self.take, self.started = take, time.monotonic()
             self.timer = threading.Timer(MAX_SECONDS, self.stop, [take])
             self.timer.daemon = True
@@ -120,16 +140,23 @@ class Helper:
         try:
             video, audio = sync.TAKES / f"{take}.mp4", sync.TAKES / f"{take}.wav"
             out = sync.TAKES / f"{take}_synced.mp4"
+            saved = sync.TAKES / f"{take}.json"
+            settings = options(saved.read_text() if saved.exists() else "")
             sync.check_level(audio, self.device)
             part = sync.TAKES / f"{take}_syncing.mp4"  # so an unfinished file never looks finished
             part.unlink(missing_ok=True)
-            offset, confidence = sync.combine(video, audio, part)
-            complete = abs(seconds(part) - seconds(video)) < 0.5
+            offset, confidence = sync.combine(video, audio, part, crf=sync.QUALITY[settings["quality"]])
+            length = seconds(video)
+            complete = abs(seconds(part) - length) < 0.5
+            covered = offset + wav_seconds(audio) > length - 0.5  # else the end is silent
             part.replace(out)
             print(f"{take}: synced, offset {offset:+.3f} s, confidence {confidence:.1f}x\n  {out}", flush=True)
-            if self.keep:
-                pass
-            elif confidence >= SURE and complete:
+            saved.unlink(missing_ok=True)
+            if self.keep or settings["keep"]:
+                print(f"{take}: kept the originals, as asked", flush=True)
+            elif not (complete and covered):
+                print(f"{take}: kept the originals, because the sound or picture ends early", flush=True)
+            elif confidence >= SURE:
                 video.unlink()
                 audio.unlink()
                 print(f"{take}: deleted the originals", flush=True)
@@ -139,7 +166,7 @@ class Helper:
             if self.reveal:
                 subprocess.run(["open", "-R", str(out)])
         except Exception as e:
-            message = str(e) if isinstance(e, sync.SyncError) else "The sync failed; see the helper's window on the Mac."
+            message = str(e) if isinstance(e, sync.SyncError) else "The sync failed; see Film Helper's window on the computer."
             print(f"{take}: {e!r}", file=sys.stderr, flush=True)
             self.results[take] = {"state": "error", "message": message}
 
@@ -178,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and self.path == "/status":
                 return self.reply(200, name=socket.gethostname().split(".")[0])
             if self.command == "POST" and self.path == "/takes":
-                return self.reply(200, take=self.helper.start())
+                return self.reply(200, take=self.helper.start(options(self.rfile.read(min(self.length(), 1024)))))
             m = re.fullmatch(rf"/takes/({TAKE_ID})(/stop|/video)?", self.path)
             if m and any((sync.TAKES / f"{m[1]}{end}").exists() for end in (".wav", "_synced.mp4")):
                 take, action = m[1], m[2]
@@ -189,12 +216,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.receive(take)
                 if self.command == "GET" and not action:
                     return self.reply(200, **self.helper.results.get(take, {"state": "waiting"}))
-            self.reply(404, message="The Mac doesn't have this take's audio")
+            self.reply(404, message="The computer doesn't have this take's audio")
         except (ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception as e:
             print(f"error: {e!r}", file=sys.stderr, flush=True)
-            self.reply(500, message=f"The Mac couldn't do that: {e}")
+            self.reply(500, message=f"The computer couldn't do that: {e}")
 
     do_GET = do_POST = do_PUT = route
 

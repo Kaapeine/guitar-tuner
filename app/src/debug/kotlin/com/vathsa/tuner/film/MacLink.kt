@@ -69,8 +69,11 @@ class MacLink(context: Context) {
     /** Throws [MacError] 401 when not paired. */
     suspend fun check(mac: Mac) { request(mac, "GET", "/status") }
 
-    /** The Mac starts recording; returns the take's id. */
-    suspend fun startTake(mac: Mac): String = request(mac, "POST", "/takes", ByteArray(0)).getString("take")
+    /** The Mac starts recording; returns the take's id. It remembers how to treat the video when that arrives. */
+    suspend fun startTake(mac: Mac, settings: FilmSettings): String {
+        val body = JSONObject().put("quality", settings.compression.name.lowercase()).put("keep", settings.keepOriginals)
+        return request(mac, "POST", "/takes", body.toString().toByteArray()).getString("take")
+    }
 
     suspend fun stopTake(mac: Mac, take: String) { request(mac, "POST", "/takes/$take/stop", ByteArray(0)) }
 
@@ -137,7 +140,7 @@ class MacLink(context: Context) {
         val status = http.responseCode
         val text = (if (status < 400) http.inputStream else http.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
         val json = try { JSONObject(text) } catch (_: JSONException) { JSONObject() }
-        if (status >= 400) throw MacError(status, json.optString("message", "The Mac refused ($status)"))
+        if (status >= 400) throw MacError(status, json.optString("message", "The computer refused ($status)"))
         return json
     }
 }
