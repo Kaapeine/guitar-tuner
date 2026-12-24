@@ -91,7 +91,7 @@ fun TunerScreen(
 ) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
     Column(
-        // Below the top bar (tool switcher and gear).
+        // Below the top bar (back and gear).
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = TopBarHeight + 4.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

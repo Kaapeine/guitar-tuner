@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
 /** Common reference pitches, offered as one-tap choices. */
 private val A4_PRESETS = listOf(432, 440, 442)
 
-/** What applies to the whole app, from the sidebar. Each tool's own settings are in a panel behind its gear. */
+/** What applies to the whole app, from the home screen. Each tool's own settings are in a panel behind its gear. */
 @Composable
 fun SettingsScreen(
     settings: Settings,

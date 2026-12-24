@@ -16,7 +16,6 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,19 +54,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,11 +94,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.vathsa.tuner.MainActivity
 import com.vathsa.tuner.film.FilmViewModel.Link
 import com.vathsa.tuner.film.FilmViewModel.Phase
-import com.vathsa.tuner.ui.AppDrawer
+import com.vathsa.tuner.ui.BackChevron
 import com.vathsa.tuner.ui.ConfirmDialog
 import com.vathsa.tuner.ui.GearIcon
 import com.vathsa.tuner.ui.Lamp
-import com.vathsa.tuner.ui.MenuButton
 import com.vathsa.tuner.ui.OutlineButton
 import com.vathsa.tuner.ui.PanelSheet
 import com.vathsa.tuner.ui.PillButton
@@ -193,45 +187,30 @@ class FilmActivity : ComponentActivity() {
             allowed = granted()
             onPauseOrDispose {}
         }
-        val drawer = rememberDrawerState(DrawerValue.Closed)
-        val scope = rememberCoroutineScope()
-        BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-        ModalNavigationDrawer(
-            drawerState = drawer,
-            gesturesEnabled = drawer.isOpen,
-            scrimColor = Color.Black.copy(alpha = 0.7f),
-            drawerContent = {
-                AppDrawer(
-                    current = null,
-                    onTool = { leaveFor(it.name) },
-                    onSettings = { leaveFor(MainActivity.OPEN_SETTINGS) },
-                    onFilm = { scope.launch { drawer.close() } },
-                )
-            },
-        ) { Content(s, allowed, onMenu = { scope.launch { drawer.open() } }, onSettings = { settings = true }) }
+        Content(s, allowed) { settings = true }
         // Filming can also start from adb, with the sheet open.
         if (settings && s.phase == Phase.Idle) {
             PanelSheet({ settings = false }) { FilmSettingsSheet(s, vm::setSettings, vm::setMirror) }
         }
     }
 
-    /** To another tool, or the app's settings, on the main screen. */
-    private fun leaveFor(screen: String) {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_OPEN, screen)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-        )
-        finish() // opened from adb, there may be no main screen underneath
+    private fun goHome() {
+        // Opened from adb, there may be no home screen underneath.
+        if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java))
+        finish()
     }
 
     @Composable
-    private fun Content(s: FilmViewModel.State, allowed: Boolean, onMenu: () -> Unit, onSettings: () -> Unit) {
+    private fun Content(s: FilmViewModel.State, allowed: Boolean, onSettings: () -> Unit) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val idle = s.phase == Phase.Idle
                 // Leaving ends the take, so not while filming.
-                MenuButton(onMenu, Modifier.padding(start = 4.dp).alpha(if (idle) 1f else 0.4f), enabled = idle)
+                IconButton(
+                    onClick = ::goHome,
+                    enabled = idle,
+                    modifier = Modifier.padding(start = 4.dp).alpha(if (idle) 1f else 0.4f).semantics { contentDescription = "Back" },
+                ) { BackChevron() }
                 Spacer(Modifier.weight(1f))
                 MacStatus(s)
                 IconButton(

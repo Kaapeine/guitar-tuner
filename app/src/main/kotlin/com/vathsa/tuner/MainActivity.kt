@@ -7,81 +7,51 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.vathsa.tuner.ui.TextHi
-import com.vathsa.tuner.ui.TextLo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.activity.compose.BackHandler
-import com.vathsa.tuner.ui.LissajousIntro
-import com.vathsa.tuner.ui.MetronomeScreen
-import com.vathsa.tuner.ui.PracticeLibraryScreen
-import com.vathsa.tuner.ui.PracticePlayerScreen
-import com.vathsa.tuner.ui.Tool
-import com.vathsa.tuner.ui.MenuButton
-import com.vathsa.tuner.ui.AppDrawer
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vathsa.tuner.settings.MetronomeFace
-import androidx.compose.foundation.layout.safeDrawingPadding
-import com.vathsa.tuner.ui.rememberPendulumState
-import com.vathsa.tuner.ui.rememberMetronomeClock
+import com.vathsa.tuner.ui.BackButton
+import com.vathsa.tuner.ui.HomeScreen
+import com.vathsa.tuner.ui.MetronomeScreen
 import com.vathsa.tuner.ui.MetronomeSettingsSheet
 import com.vathsa.tuner.ui.PanelSheet
+import com.vathsa.tuner.ui.PracticeLibraryScreen
+import com.vathsa.tuner.ui.PracticePlayerScreen
 import com.vathsa.tuner.ui.SettingsScreen
-import com.vathsa.tuner.ui.TunerSettingsSheet
 import com.vathsa.tuner.ui.TunerScreen
-import com.vathsa.tuner.ui.TuningEditorScreen
+import com.vathsa.tuner.ui.TunerSettingsSheet
 import com.vathsa.tuner.ui.TunerTheme
+import com.vathsa.tuner.ui.TuningEditorScreen
+import com.vathsa.tuner.ui.rememberMetronomeClock
+import com.vathsa.tuner.ui.rememberPendulumState
+import kotlinx.coroutines.launch
 
-internal enum class Screen { Tuner, Metronome, Practice, Settings, EditTuning }
+internal enum class Screen { Home, Tuner, Metronome, Practice, Settings, EditTuning }
 
-private fun Tool.screen() = when (this) {
-    Tool.Tuner -> Screen.Tuner
-    Tool.Metronome -> Screen.Metronome
-    Tool.Practice -> Screen.Practice
-}
-
-/** Kept while the app runs, but not saved: the app always opens on the tuner. */
+/** Kept while the app runs, but not saved: the app always opens on the home screen. */
 internal class NavigationViewModel : ViewModel() {
-    var screen by mutableStateOf(Screen.Tuner)
+    var screen by mutableStateOf(Screen.Home)
 
     /** The tuner's or metronome's settings are open. Stays set while a tuning is edited, to come back to them. */
     var panel by mutableStateOf(false)
@@ -92,9 +62,6 @@ class MainActivity : ComponentActivity() {
     private val vm: TunerViewModel by viewModels()
     private val metronome: MetronomeViewModel by viewModels()
     private val practice: PracticeViewModel by viewModels()
-
-    /** The tool (or [OPEN_SETTINGS]) picked in the Film screen's sidebar, until it's shown. */
-    private val toOpen = MutableStateFlow<String?>(null)
 
     /** Leaving the app stops the metronome (no background playback yet); rotating doesn't. */
     override fun onStop() {
@@ -107,7 +74,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) toOpen.value = intent.getStringExtra(EXTRA_OPEN)
         // Always light icons: the app is black whatever the phone's theme.
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
@@ -119,25 +85,16 @@ class MainActivity : ComponentActivity() {
         // default cross-fade (which dims both for a few frames).
         if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
         setContent {
-            var intro by rememberSaveable { mutableStateOf(coldStart) }
+            var fromSplash by rememberSaveable { mutableStateOf(coldStart) }
             TunerTheme {
                 // Which screen is showing, and which custom tuning is being edited (null = new).
                 var screen by navigation::screen
                 var panel by navigation::panel
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
-                // The tool the app's Settings were opened from, to go back to.
-                var settingsFrom by rememberSaveable { mutableStateOf(Screen.Tuner) }
-                val showSettings = { settingsFrom = screen; screen = Screen.Settings }
-                // Sidebar: opened by the menu button only; swiping it open from the edge would
-                // fight the dial and pendulum drags. Once open, it can be swiped shut.
-                val drawer = rememberDrawerState(DrawerValue.Closed)
-                val scope = rememberCoroutineScope()
-                val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
-                BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-                // Back closes Settings, and goes from the editor to the tuner's settings; on a tool it leaves the app as usual.
-                BackHandler(enabled = screen == Screen.Settings || screen == Screen.EditTuning) {
-                    screen = if (screen == Screen.EditTuning) Screen.Tuner else settingsFrom
-                }
+                // Back goes home from anywhere, except from the tuning editor, which goes to the tuner's
+                // settings; at home it leaves the app as usual. A song that's open closes first.
+                val goHome = { screen = Screen.Home }
+                BackHandler(enabled = screen != Screen.Home) { screen = if (screen == Screen.EditTuning) Screen.Tuner else Screen.Home }
                 val appSettings by vm.settings.collectAsStateWithLifecycle()
                 val playing by metronome.playing.collectAsStateWithLifecycle()
                 // One clock for both metronome tabs, so switching between them keeps the beat.
@@ -153,26 +110,7 @@ class MainActivity : ComponentActivity() {
                     val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     if (appSettings.keepScreenOn) window.addFlags(flag) else window.clearFlags(flag)
                 }
-                // The metronome never plays alongside the tuner.
-                LaunchedEffect(screen) {
-                    if (screen == Screen.Tuner || screen == Screen.Practice) metronome.stop()
-                }
-                val selectTool = { t: Tool ->
-                    screen = t.screen()
-                    panel = false
-                    scope.launch { drawer.close() }
-                    Unit
-                }
-                val open by toOpen.collectAsStateWithLifecycle()
-                LaunchedEffect(open) {
-                    val name = open ?: return@LaunchedEffect
-                    if (name == OPEN_SETTINGS) {
-                        if (screen != Screen.Settings && screen != Screen.EditTuning) showSettings()
-                    } else {
-                        Tool.entries.firstOrNull { it.name == name }?.let(selectTool)
-                    }
-                    toOpen.value = null
-                }
+                LaunchedEffect(screen) { if (screen != Screen.Metronome) metronome.stop() }
                 var asked by rememberSaveable { mutableStateOf(false) }
                 var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
 
@@ -190,42 +128,30 @@ class MainActivity : ComponentActivity() {
                     onPauseOrDispose {}
                 }
 
-                LaunchedEffect(Unit) {
-                    if (!asked && !hasMicPermission()) {
+                // Asked when a tool first needs it.
+                LaunchedEffect(screen) {
+                    val needed = screen == Screen.Tuner || screen == Screen.Practice
+                    if (needed && !asked && !hasMicPermission()) {
                         asked = true
                         launcher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
 
-                val currentTool = Tool.entries.firstOrNull { it.screen() == screen } ?: Tool.entries.first { it.screen() == settingsFrom }
-                ModalNavigationDrawer(
-                    drawerState = drawer,
-                    gesturesEnabled = drawer.isOpen,
-                    scrimColor = Color.Black.copy(alpha = 0.7f),
-                    drawerContent = {
-                        AppDrawer(
-                            current = currentTool,
-                            onTool = selectTool,
-                            onSettings = {
-                                scope.launch { drawer.close() }
-                                showSettings()
-                            },
-                            onFilm = if (BuildConfig.DEBUG) {
-                                {
-                                    scope.launch { drawer.close() }
-                                    // By name: the screen only exists in debug builds (src/debug).
-                                    startActivity(
-                                        Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity")
-                                            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        )
-                    },
-                ) {
                 when (screen) {
+                    Screen.Home -> HomeScreen(
+                        fromSplash = fromSplash,
+                        onArrived = { fromSplash = false },
+                        onTuner = { screen = Screen.Tuner },
+                        onMetronome = { screen = Screen.Metronome },
+                        onPractice = { screen = Screen.Practice },
+                        onFilm = if (BuildConfig.DEBUG) {
+                            // By name: the screen only exists in debug builds (src/debug).
+                            { startActivity(Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity")) }
+                        } else {
+                            null
+                        },
+                        onSettings = { screen = Screen.Settings },
+                    )
                     Screen.Tuner -> Box(Modifier.fillMaxSize()) {
                         // Collected only while the tuner shows: elsewhere (and in the background)
                         // the mic is released after the 2 s grace period.
@@ -240,7 +166,7 @@ class MainActivity : ComponentActivity() {
                             permanentlyDenied = permanentlyDenied,
                             onOpenSettings = ::openAppSettings,
                         )
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
                     }
                     Screen.Metronome -> Box(Modifier.fillMaxSize()) {
                         val m = appSettings.metronome
@@ -273,7 +199,7 @@ class MainActivity : ComponentActivity() {
                             pro = appSettings.pro,
                             onFace = { f -> metronome.update { it.copy(face = f) } },
                         )
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
                     }
                     Screen.Practice -> Box(Modifier.fillMaxSize()) {
                         // Releases the engine when switching away.
@@ -348,13 +274,13 @@ class MainActivity : ComponentActivity() {
                                 onOpen = practice::open,
                                 onDelete = practice::delete,
                             )
-                            Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
                         }
                     }
                     Screen.Settings -> {
                         SettingsScreen(
                             settings = appSettings,
-                            onBack = { screen = settingsFrom },
+                            onBack = goHome,
                             onSetKeepScreenOn = vm::setKeepScreenOn,
                             onSetPro = if (BuildConfig.DEBUG) vm::setPro else null,
                         )
@@ -379,7 +305,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                }
                 if (panel && screen == Screen.Tuner) {
                     PanelSheet({ panel = false }) {
                         TunerSettingsSheet(appSettings, vm::setA4, vm::setRememberTuning) { t ->
@@ -392,7 +317,6 @@ class MainActivity : ComponentActivity() {
                         MetronomeSettingsSheet(appSettings.metronome, metronome.canVibrate, metronome::update)
                     }
                 }
-                if (intro) LissajousIntro { intro = false }
             }
         }
     }
@@ -403,7 +327,6 @@ class MainActivity : ComponentActivity() {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(EXTRA_OPEN)?.let { toOpen.value = it }
         if ((BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "benchmark") && intent.getBooleanExtra("bench", false)) {
             vm.runBenchmark()
         }
@@ -414,11 +337,5 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-    }
-
-    companion object {
-        /** Intent extra: a [Tool]'s name, or [OPEN_SETTINGS]. */
-        const val EXTRA_OPEN = "open"
-        const val OPEN_SETTINGS = "Settings"
     }
 }
