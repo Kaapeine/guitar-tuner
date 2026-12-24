@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * Real recordings from a Nothing Phone (2a) mic (app's debug REC button), guitar in Drop D.
+ * Real recordings from a Nothing Phone (2a) mic (made with a debug REC button, since removed), guitar in Drop D.
  * The string in each clip was identified from its spectrum, not from the detector.
  *
  * - dropd-D2-a/b: low D; fundamental ~24 dB below the 2nd harmonic → octave-up trap.

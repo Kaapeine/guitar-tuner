@@ -69,8 +69,8 @@ private enum class Sheet { Stems, Take, Key, Setup }
 private val MIN_HEIGHT = 600.dp
 
 /**
- * The player, top to bottom: the waveform, the loop marks, a mixer with a
- * fader for everything you can hear, the transport, then keys that open settings.
+ * The player, top to bottom: the waveform, where loops are set, the transport, a mixer with a
+ * fader for everything you can hear, then keys that open settings.
  */
 @Composable
 fun PracticePlayerScreen(
@@ -85,14 +85,13 @@ fun PracticePlayerScreen(
     onSeparate: (Set<Stem>) -> Unit,
     onStopSeparating: () -> Unit,
     onDiscardUnfinished: () -> Unit,
-    onDeleteStems: () -> Unit,
+    onDeleteStems: (Set<Stem>) -> Unit,
     onPart: (Stem?, PracticeViewModel.Part) -> Unit,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkip: (Int) -> Unit,
-    onLoopA: () -> Unit,
-    onLoopB: () -> Unit,
+    onLoop: (Long, Long) -> Unit,
     onToggleLoop: () -> Unit,
     onClearLoop: () -> Unit,
     onTranspose: (Int) -> Unit,
@@ -107,6 +106,9 @@ fun PracticePlayerScreen(
     onDismissMessage: () -> Unit,
 ) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    // A loop being dragged, shown but not played until the finger lifts.
+    var draft by remember(player.song.id) { mutableStateOf<LongRange?>(null) }
+    val shown = draft?.let { player.copy(loopA = it.first, loopB = it.last) } ?: player
     val level = inputDb.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -116,24 +118,32 @@ fun PracticePlayerScreen(
             ) {
                 Header(player, onBack) { sheet = Sheet.Setup }
                 Column(Modifier.weight(0.62f).fillMaxWidth().padding(top = 8.dp)) {
-                    WaveformCloseUp(player, onSeek, Modifier.weight(1f).fillMaxWidth())
-                    WaveformOverview(player, onSeek, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp).height(36.dp))
+                    WaveformCloseUp(shown, onSeek, { draft = it }, onLoop, Modifier.weight(1f).fillMaxWidth())
+                    WaveformOverview(
+                        shown,
+                        onSeek,
+                        { draft = it },
+                        onLoop,
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp).height(48.dp),
+                    )
                 }
-                LoopRow(player, onLoopA, onLoopB, onClearLoop)
+                LoopLine(shown, onClearLoop)
+                Time(player)
+                Spacer(Modifier.height(8.dp))
+                Transport(player, onRecord, onSkip, onTogglePlay, onToggleLoop)
+                Spacer(Modifier.height(20.dp))
                 Mixer(
                     strips(player, level, onPart, onSongDb, onTakeDb, onHearTake, onMonitor, onMonitorDb),
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
                 )
                 Spacer(Modifier.height(20.dp))
-                Transport(player, onRecord, onSkip, onTogglePlay, onToggleLoop)
-                Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
                     if (StemSeparator.supported) {
                         val percent = separating?.takeIf { it.songId == player.song.id }?.progress?.let { "${(it * 100).roundToInt()}%" }
                         val label = if (percent != null) "Stems $percent" else if (separateError != null) "Stems !" else "Stems"
-                        ModeKey(label, on = player.stems.isNotEmpty()) { sheet = Sheet.Stems }
+                        ModeKey(label, on = null) { sheet = Sheet.Stems }
                     }
-                    ModeKey("Take", on = player.take != null) { sheet = Sheet.Take }
+                    ModeKey("Takes", on = null) { sheet = Sheet.Take }
                     ModeKey(if (player.transpose == 0) "Key" else "Key ${signed(player.transpose)}", on = player.transpose != 0) { sheet = Sheet.Key }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -166,7 +176,7 @@ fun PracticePlayerScreen(
     }
 }
 
-/** Everything you can hear: the song (or its parts), your take, your mic. */
+/** Everything you can hear: your mic, first so it never needs scrolling to, the song (or its parts), your take. */
 private fun strips(
     p: PracticeViewModel.Player,
     micLevel: androidx.compose.runtime.State<Float>,
@@ -179,6 +189,7 @@ private fun strips(
 ): List<Strip> = buildList {
     fun part(name: String, stem: Stem?, part: PracticeViewModel.Part) =
         Strip(name, part.db, part.on, { onPart(stem, part.copy(db = it)) }, { onPart(stem, part.copy(on = !part.on)) })
+    add(Strip("Mic", p.monitorDb, p.monitor, onMonitorDb, { onMonitor(!p.monitor) }, maxDb = 12f, meter = micLevel))
     for ((stem, part) in p.stems) add(part(stem.name, stem, part))
     if (p.stems.isEmpty()) {
         // With no stems the song is all "the rest"; its switch mutes it.
@@ -187,7 +198,6 @@ private fun strips(
         add(part("Rest", null, p.rest))
     }
     add(Strip("Take", p.takeDb, p.hearTake, onTakeDb, { onHearTake(!p.hearTake) }, enabled = p.take != null))
-    add(Strip("Mic", p.monitorDb, p.monitor, onMonitorDb, { onMonitor(!p.monitor) }, maxDb = 12f, meter = micLevel))
 }
 
 @Composable
@@ -202,34 +212,40 @@ private fun Header(player: PracticeViewModel.Player, onBack: () -> Unit, onSetup
     }
 }
 
-/** Loop start, the time, loop end. */
+/** Under the strip: how to make a loop, or the one there is. */
 @Composable
-private fun LoopRow(player: PracticeViewModel.Player, onA: () -> Unit, onB: () -> Unit, onClear: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        MarkKey("A", "Loop start", player.loopA, player.loaded, onA)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(time(player.position), color = TextHi, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
-            when {
-                !player.loaded -> Text("loading…", color = TextLo, fontSize = 12.sp)
-                player.recording -> Text("recording ${time(player.recorded)}", color = TextHi, fontSize = 12.sp)
-                player.loopA != null || player.loopB != null ->
-                    Text("clear loop", color = TextLo, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onClear).padding(horizontal = 12.dp, vertical = 2.dp))
-                else -> Text("of ${time(player.frames)}", color = TextLo, fontSize = 12.sp)
-            }
+private fun LoopLine(player: PracticeViewModel.Player, onClear: () -> Unit) {
+    val a = player.loopA
+    val b = player.loopB
+    Row(Modifier.fillMaxWidth().height(36.dp), Arrangement.Center, Alignment.CenterVertically) {
+        if (a == null || b == null) {
+            Text("Drag across the strip to loop a part", color = TextLo, fontSize = 12.sp)
+        } else {
+            Text("Loop ${time(a)} – ${time(b)}", color = if (player.loopOn) TextHi else TextLo, fontSize = 12.sp)
+            Text(
+                "Clear",
+                color = TextLo,
+                fontSize = 12.sp,
+                modifier = Modifier.clickable(enabled = !player.recording, onClick = onClear).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
-        MarkKey("B", "Loop end", player.loopB, player.loaded, onB)
     }
 }
 
 @Composable
-private fun MarkKey(letter: String, description: String, at: Long?, enabled: Boolean, onClick: () -> Unit) {
-    OutlineButton(
-        onClick,
-        Modifier.size(width = 84.dp, height = 44.dp).semantics { contentDescription = description },
-        shape = PillShape,
-        enabled = enabled,
-    ) {
-        Text(if (at == null) letter else "$letter  ${time(at)}", fontSize = 13.sp, color = if (at == null) TextLo else TextHi)
+private fun Time(player: PracticeViewModel.Player) {
+    Row(Modifier.fillMaxWidth(), Arrangement.Center) {
+        Text(time(player.position), color = TextHi, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
+        Text(
+            when {
+                !player.loaded -> "  loading…"
+                player.recording -> "  recording ${time(player.recorded)}"
+                else -> " / ${time(player.frames)}"
+            },
+            color = if (player.recording) TextHi else TextLo,
+            fontSize = 13.sp,
+            modifier = Modifier.alignByBaseline(),
+        )
     }
 }
 
@@ -246,7 +262,7 @@ private fun Transport(
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         OutlineButton(
             onRecord,

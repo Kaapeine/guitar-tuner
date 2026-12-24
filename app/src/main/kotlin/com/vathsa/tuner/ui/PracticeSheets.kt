@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,7 +35,7 @@ import com.vathsa.tuner.dsp.Stem
 import kotlin.math.max
 import kotlinx.coroutines.flow.StateFlow
 
-/** Which parts are separated, and separating (more of) them. */
+/** The separated parts, each with a delete button, and separating (more of) them. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StemsSheet(
@@ -41,9 +45,10 @@ fun StemsSheet(
     onSeparate: (Set<Stem>) -> Unit,
     onStop: () -> Unit,
     onDiscard: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (Set<Stem>) -> Unit,
 ) {
-    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Set<Stem>?>(null) }
+    val working = separating?.songId == player.song.id
     var picking by remember(player.song.id, player.stems.isEmpty()) { mutableStateOf(player.stems.isEmpty()) }
     val missing = Stem.entries.filter { it !in player.stems }
     var wanted by remember(player.song.id, player.stems.keys) {
@@ -53,11 +58,38 @@ fun StemsSheet(
         SheetTitle(
             "Stems",
             if (player.stems.isEmpty()) "Split the song into parts, each with its own fader."
-            else "Separated: " + player.stems.keys.joinToString(", ") { it.name.lowercase() } + ". Tap a part's name in the mixer to mute it.",
+            else "Tap a part's name in the mixer to mute it.",
         )
+        if (player.stems.isNotEmpty()) {
+            val mb = max(1, player.frames * 4 / 1_000_000)
+            Column(Modifier.padding(top = 8.dp, bottom = 12.dp).fillMaxWidth().bordered(CardShape)) {
+                for (stem in player.stems.keys) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stem.name, color = TextHi, fontSize = 15.sp)
+                        Text("$mb MB", color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp).weight(1f))
+                        TextButton(
+                            onClick = { deleting = setOf(stem) },
+                            enabled = !working && !player.recording,
+                            modifier = Modifier.semantics { contentDescription = "Delete ${stem.name}" },
+                        ) { Text("Delete", color = TextLo, fontSize = 13.sp) }
+                    }
+                    HorizontalDivider(color = Line)
+                }
+                if (missing.isNotEmpty()) {
+                    val canAdd = separating == null && player.unfinished == null && !player.recording
+                    Text(
+                        if (picking && canAdd) "Cancel" else "+  Add stem",
+                        color = if (canAdd) TextHi else TextLo.copy(alpha = 0.4f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = canAdd) { picking = !picking }.padding(16.dp),
+                    )
+                }
+            }
+        }
             val unfinished = player.unfinished
             when {
-                separating?.songId == player.song.id -> {
+                working -> {
                     Text(separating.text, color = TextHi, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
                     Text(
                         "You can leave the app or lock the phone while it works.",
@@ -129,22 +161,19 @@ fun StemsSheet(
                 }
             }
             error?.let { Text(it, color = TextHi, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-            if (player.stems.isNotEmpty() && separating?.songId != player.song.id) {
-                Row {
-                    if (missing.isNotEmpty() && separating == null && unfinished == null) {
-                        TextButton(onClick = { picking = !picking }) { Text(if (picking) "Not now" else "Add parts", color = TextLo) }
-                    }
-                    TextButton(onClick = { confirmDelete = true }) { Text("Delete stems", color = TextLo) }
-                }
+            if (player.stems.size > 1 && !working) {
+                TextButton(onClick = { deleting = player.stems.keys }, enabled = !player.recording) { Text("Delete all stems", color = TextLo) }
             }
     }
-    if (confirmDelete) {
+    deleting?.let { stems ->
+        val one = stems.singleOrNull()
         ConfirmDialog(
-            title = "Delete this song's stems?",
-            text = "The song stays. Getting them back means separating it again.",
+            title = if (one != null) "Delete ${one.name}?" else "Delete all of this song's stems?",
+            text = if (one != null) "Its sound goes back into the rest of the song. Getting it back means separating the song again."
+            else "The song stays. Getting them back means separating it again.",
             confirm = "Delete",
-            onConfirm = { onDelete(); confirmDelete = false },
-            onDismiss = { confirmDelete = false },
+            onConfirm = { onDelete(stems); deleting = null },
+            onDismiss = { deleting = null },
         )
     }
 }

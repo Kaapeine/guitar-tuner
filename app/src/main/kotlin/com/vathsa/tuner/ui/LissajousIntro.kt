@@ -12,7 +12,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -70,7 +69,7 @@ fun LissajousIntro(onDone: () -> Unit) {
 }
 
 /** Same as the launcher icon. */
-private val TraceColor = Color.White
+private val TraceColor = Blue
 private val ICON_SIZE = 288.dp
 private const val POINTS = 360
 private const val DRIFT_MS = 1100.0

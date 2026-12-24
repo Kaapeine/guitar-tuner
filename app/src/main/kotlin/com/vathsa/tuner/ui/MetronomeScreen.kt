@@ -216,12 +216,13 @@ private enum class Practice { Trainer, Gap }
  * A mode key like a synth's: the lamp shows whether the mode is on; tapping opens its
  * settings, where it's switched on or off. The lamp is pinned near the left end and the
  * label centred in the rest of the key, so "Gap" and "Trainer" both sit naturally.
+ * With [on] null there's no lamp: the key only opens something.
  */
 @Composable
-fun ModeKey(label: String, on: Boolean, onClick: () -> Unit) {
+fun ModeKey(label: String, on: Boolean?, onClick: () -> Unit) {
     OutlineButton(onClick, Modifier.size(width = 104.dp, height = 40.dp), shape = PillShape) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Lamp(on)
+        Row(Modifier.fillMaxWidth().padding(start = if (on != null) 14.dp else 10.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (on != null) Lamp(on)
             Text(
                 label,
                 fontSize = 13.sp,

@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import com.vathsa.tuner.ui.LissajousIntro
@@ -62,12 +63,15 @@ import com.vathsa.tuner.settings.MetronomeFace
 import androidx.compose.foundation.layout.safeDrawingPadding
 import com.vathsa.tuner.ui.rememberPendulumState
 import com.vathsa.tuner.ui.rememberMetronomeClock
+import com.vathsa.tuner.ui.MetronomeSettingsSheet
+import com.vathsa.tuner.ui.PanelSheet
 import com.vathsa.tuner.ui.SettingsScreen
+import com.vathsa.tuner.ui.TunerSettingsSheet
 import com.vathsa.tuner.ui.TunerScreen
 import com.vathsa.tuner.ui.TuningEditorScreen
 import com.vathsa.tuner.ui.TunerTheme
 
-private enum class Screen { Tuner, Metronome, Practice, Settings, EditTuning }
+internal enum class Screen { Tuner, Metronome, Practice, Settings, EditTuning }
 
 private fun Tool.screen() = when (this) {
     Tool.Tuner -> Screen.Tuner
@@ -75,7 +79,16 @@ private fun Tool.screen() = when (this) {
     Tool.Practice -> Screen.Practice
 }
 
+/** Kept while the app runs, but not saved: the app always opens on the tuner. */
+internal class NavigationViewModel : ViewModel() {
+    var screen by mutableStateOf(Screen.Tuner)
+
+    /** The tuner's or metronome's settings are open. Stays set while a tuning is edited, to come back to them. */
+    var panel by mutableStateOf(false)
+}
+
 class MainActivity : ComponentActivity() {
+    private val navigation: NavigationViewModel by viewModels()
     private val vm: TunerViewModel by viewModels()
     private val metronome: MetronomeViewModel by viewModels()
     private val practice: PracticeViewModel by viewModels()
@@ -108,14 +121,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             var intro by rememberSaveable { mutableStateOf(coldStart) }
             TunerTheme {
-                val recording by vm.recording.collectAsStateWithLifecycle()
                 // Which screen is showing, and which custom tuning is being edited (null = new).
-                // Opens on the tool used last.
-                var screen by rememberSaveable {
-                    mutableStateOf(Tool.entries.firstOrNull { it.name == vm.settings.value.lastTool }?.screen() ?: Screen.Tuner)
-                }
+                var screen by navigation::screen
+                var panel by navigation::panel
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
-                // The tool Settings was opened from, to go back to.
+                // The tool the app's Settings were opened from, to go back to.
                 var settingsFrom by rememberSaveable { mutableStateOf(Screen.Tuner) }
                 val showSettings = { settingsFrom = screen; screen = Screen.Settings }
                 // Sidebar: opened by the menu button only; swiping it open from the edge would
@@ -124,9 +134,9 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
                 BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-                // Back closes Settings and the editor; on a tool it leaves the app as usual.
+                // Back closes Settings, and goes from the editor to the tuner's settings; on a tool it leaves the app as usual.
                 BackHandler(enabled = screen == Screen.Settings || screen == Screen.EditTuning) {
-                    screen = if (screen == Screen.EditTuning) Screen.Settings else settingsFrom
+                    screen = if (screen == Screen.EditTuning) Screen.Tuner else settingsFrom
                 }
                 val appSettings by vm.settings.collectAsStateWithLifecycle()
                 val playing by metronome.playing.collectAsStateWithLifecycle()
@@ -143,14 +153,13 @@ class MainActivity : ComponentActivity() {
                     val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     if (appSettings.keepScreenOn) window.addFlags(flag) else window.clearFlags(flag)
                 }
-                // The metronome never plays alongside the tuner; it keeps going in Settings,
-                // so sound and vibration changes can be heard as they're made.
+                // The metronome never plays alongside the tuner.
                 LaunchedEffect(screen) {
                     if (screen == Screen.Tuner || screen == Screen.Practice) metronome.stop()
                 }
                 val selectTool = { t: Tool ->
                     screen = t.screen()
-                    vm.setLastTool(t.name)
+                    panel = false
                     scope.launch { drawer.close() }
                     Unit
                 }
@@ -226,12 +235,10 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             tunings = tunings,
                             onSelectTuning = vm::selectTuning,
-                            onShowSettings = showSettings,
+                            onShowSettings = { panel = true },
                             onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
                             permanentlyDenied = permanentlyDenied,
                             onOpenSettings = ::openAppSettings,
-                            onRecord = if (BuildConfig.DEBUG) vm::toggleRecording else null,
-                            recording = recording,
                         )
                         Box(Modifier.fillMaxSize().safeDrawingPadding()) { MenuButton(openDrawer) }
                     }
@@ -259,7 +266,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onUpdate = metronome::update,
-                            onShowSettings = showSettings,
+                            onShowSettings = { panel = true },
                             pendulum = if (pendulumFace) pendulum else null,
                             onRelease = startPendulum,
                             onStop = metronome::stop,
@@ -309,8 +316,7 @@ class MainActivity : ComponentActivity() {
                                 onTogglePlay = practice::togglePlay,
                                 onSeek = practice::seek,
                                 onSkip = practice::skip,
-                                onLoopA = practice::setLoopA,
-                                onLoopB = practice::setLoopB,
+                                onLoop = practice::setLoop,
                                 onToggleLoop = practice::toggleLoop,
                                 onClearLoop = practice::clearLoop,
                                 onTranspose = practice::setTranspose,
@@ -348,17 +354,9 @@ class MainActivity : ComponentActivity() {
                     Screen.Settings -> {
                         SettingsScreen(
                             settings = appSettings,
-                            canVibrate = metronome.canVibrate,
                             onBack = { screen = settingsFrom },
-                            onSetA4 = vm::setA4,
-                            onSetRememberTuning = vm::setRememberTuning,
                             onSetKeepScreenOn = vm::setKeepScreenOn,
-                            onMetronome = metronome::update,
                             onSetPro = if (BuildConfig.DEBUG) vm::setPro else null,
-                            onEditTuning = { t ->
-                                editing = t?.name
-                                screen = Screen.EditTuning
-                            },
                         )
                     }
                     Screen.EditTuning -> {
@@ -367,20 +365,32 @@ class MainActivity : ComponentActivity() {
                         TuningEditorScreen(
                             original = original,
                             takenNames = vm.takenNames(original),
-                            onBack = { screen = Screen.Settings },
+                            onBack = { screen = Screen.Tuner },
                             onSave = { t ->
                                 vm.saveCustomTuning(original, t)
-                                screen = Screen.Settings
+                                screen = Screen.Tuner
                             },
                             onDelete = original?.let { o ->
                                 {
                                     vm.deleteCustomTuning(o)
-                                    screen = Screen.Settings
+                                    screen = Screen.Tuner
                                 }
                             },
                         )
                     }
                 }
+                }
+                if (panel && screen == Screen.Tuner) {
+                    PanelSheet({ panel = false }) {
+                        TunerSettingsSheet(appSettings, vm::setA4, vm::setRememberTuning) { t ->
+                            editing = t?.name
+                            screen = Screen.EditTuning
+                        }
+                    }
+                } else if (panel && screen == Screen.Metronome) {
+                    PanelSheet({ panel = false }) {
+                        MetronomeSettingsSheet(appSettings.metronome, metronome.canVibrate, metronome::update)
+                    }
                 }
                 if (intro) LissajousIntro { intro = false }
             }
@@ -388,16 +398,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Debug builds only: toggle the REC capture from adb, e.g.
-     * `adb shell am start -n com.vathsa.tuner.debug/com.vathsa.tuner.MainActivity --ez rec true`
-     * (run once to start, again to stop and save).
-     *
-     * Debug and benchmark builds: `--ez bench true` times the pitch detector, see [DetectorBenchmark].
+     * Debug and benchmark builds: time the pitch detector from adb, see [DetectorBenchmark]:
+     * `adb shell am start -n com.vathsa.tuner.debug/com.vathsa.tuner.MainActivity --ez bench true`
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_OPEN)?.let { toOpen.value = it }
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("rec", false)) vm.toggleRecording()
         if ((BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "benchmark") && intent.getBooleanExtra("bench", false)) {
             vm.runBenchmark()
         }

@@ -2,13 +2,7 @@ package com.vathsa.tuner
 
 import android.app.Application
 import android.util.Log
-import com.vathsa.tuner.audio.WavWriter
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vathsa.tuner.audio.MicSource
@@ -93,8 +87,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPro(on: Boolean) = store.update { it.copy(pro = on) }
 
-    fun setLastTool(tool: String) = store.update { it.copy(lastTool = tool) }
-
     /** Names a tuning can't use: every preset and custom tuning except [editing] itself. */
     fun takenNames(editing: Tuning?): List<String> = tunings.value.filter { it != editing }.map { it.name }
 
@@ -116,18 +108,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
             s.copy(customTunings = s.customTunings - t, lastTuning = s.lastTuning.takeIf { it != t.name })
         }
         if (tuning.value == t) tuning.value = null
-    }
-
-    /** True while a debug clip is being captured. */
-    private val _recording = MutableStateFlow(false)
-    val recording: StateFlow<Boolean> = _recording.asStateFlow()
-
-    /**
-     * Debug: tap to start capturing raw mic audio, tap again to stop and save it as a WAV
-     * in app storage. Stops by itself after [MAX_CLIP_SECONDS].
-     */
-    fun toggleRecording() {
-        _recording.value = !_recording.value
     }
 
     private val listen: Flow<ListenState> = hasPermission.flatMapLatest { granted ->
@@ -153,8 +133,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
         var engine: TunerEngine? = null
         var engineInstrument: Instrument? = null
         var n = 0
-        var clip: FloatArray? = null
-        var clipLen = 0
         // Chunks the size of one hop, so each reading reaches the UI as soon as it exists.
         mic.chunks(chunkSize = FRAME_SIZE / 8).collect { chunk ->
             // Chromatic mode uses the guitar range. Switching instrument starts a fresh engine,
@@ -165,20 +143,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
                     engine = it
                     engineInstrument = instrument
                 }
-
-            if (_recording.value) {
-                val buf = clip ?: FloatArray(chunk.sampleRate * MAX_CLIP_SECONDS).also { clip = it; clipLen = 0 }
-                val take = minOf(chunk.count, buf.size - clipLen)
-                chunk.samples.copyInto(buf, clipLen, 0, take)
-                clipLen += take
-                if (clipLen == buf.size) _recording.value = false // hit the cap
-            }
-            // Stopped (by tap or cap): save whatever was captured.
-            val captured = clip
-            if (!_recording.value && captured != null) {
-                saveClip(captured, clipLen, chunk.sampleRate)
-                clip = null
-            }
 
             // One UI update per chunk is plenty; take the newest hop.
             e.process(chunk.samples, chunk.count).lastOrNull()?.let { u ->
@@ -203,16 +167,8 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.Default) { DetectorBenchmark.run() }
     }
 
-    private suspend fun saveClip(samples: FloatArray, count: Int, sampleRate: Int) = withContext(Dispatchers.IO) {
-        val name = "rec-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".wav"
-        val file = File(File(getApplication<Application>().filesDir, "recordings"), name)
-        WavWriter.write(file, samples, count, sampleRate)
-        Log.i(TAG, "Saved clip: ${file.absolutePath}")
-    }
-
     private companion object {
         const val TAG = "Tuner"
         const val FRAME_SIZE = 4096
-        const val MAX_CLIP_SECONDS = 20
     }
 }

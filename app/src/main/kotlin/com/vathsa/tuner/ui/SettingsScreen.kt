@@ -34,26 +34,55 @@ import kotlin.math.roundToInt
 /** Common reference pitches, offered as one-tap choices. */
 private val A4_PRESETS = listOf(432, 440, 442)
 
+/** What applies to the whole app, from the sidebar. Each tool's own settings are in a panel behind its gear. */
 @Composable
 fun SettingsScreen(
     settings: Settings,
-    canVibrate: Boolean,
     onBack: () -> Unit,
-    onSetA4: (Int) -> Unit,
-    onSetRememberTuning: (Boolean) -> Unit,
     onSetKeepScreenOn: (Boolean) -> Unit,
-    onMetronome: ((MetronomePrefs) -> MetronomePrefs) -> Unit,
     /** Debug builds only: unlock Pro without billing, for testing. Null hides it. */
     onSetPro: ((Boolean) -> Unit)?,
-    onEditTuning: (Tuning?) -> Unit,
 ) {
-    val m = settings.metronome
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)
             .verticalScroll(rememberScrollState()),
     ) {
         ScreenHeader("Settings", onBack)
 
+        SectionLabel("General")
+        Card {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SwitchRow(
+                    "Keep screen awake",
+                    "While the app is open. If the screen turns off, the metronome stops",
+                    settings.keepScreenOn,
+                    onSetKeepScreenOn,
+                )
+            }
+        }
+
+        if (onSetPro != null) {
+            SectionLabel("Developer")
+            Card {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    SwitchRow("Pro (testing)", "Unlock Pro features without a purchase. Debug builds only.", settings.pro, onSetPro)
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** The tuner's panel. */
+@Composable
+fun TunerSettingsSheet(
+    settings: Settings,
+    onSetA4: (Int) -> Unit,
+    onSetRememberTuning: (Boolean) -> Unit,
+    /** Null makes a new one. */
+    onEditTuning: (Tuning?) -> Unit,
+) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
         SectionLabel("Reference pitch")
         Card {
             Column(Modifier.padding(16.dp)) {
@@ -82,7 +111,34 @@ fun SettingsScreen(
             }
         }
 
-        SectionLabel("General")
+        SectionLabel("Custom tunings")
+        Card {
+            for ((i, t) in settings.customTunings.withIndex()) {
+                if (i > 0) HorizontalDivider(color = Line)
+                Row(
+                    Modifier.fillMaxWidth().clickable { onEditTuning(t) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.name, fontSize = 15.sp, color = TextHi)
+                        Text(
+                            "${t.instrument.label} · " + t.strings.joinToString(" ") { it.name(t.flats) },
+                            fontSize = 12.sp,
+                            color = TextLo,
+                        )
+                    }
+                    Text("Edit", fontSize = 12.sp, color = TextLo)
+                }
+            }
+            if (settings.customTunings.isNotEmpty()) HorizontalDivider(color = Line)
+            Box(
+                Modifier.fillMaxWidth().clickable { onEditTuning(null) }.padding(16.dp),
+            ) {
+                Text("+  New tuning", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextHi)
+            }
+        }
+
+        SectionLabel("On opening")
         Card {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 SwitchRow(
@@ -91,16 +147,15 @@ fun SettingsScreen(
                     settings.rememberTuning,
                     onSetRememberTuning,
                 )
-                HorizontalDivider(color = Line)
-                SwitchRow(
-                    "Keep screen awake",
-                    "While the app is open. If the screen turns off, the metronome stops",
-                    settings.keepScreenOn,
-                    onSetKeepScreenOn,
-                )
             }
         }
+    }
+}
 
+/** The metronome's panel. It keeps playing meanwhile, so changes can be heard as they're made. */
+@Composable
+fun MetronomeSettingsSheet(m: MetronomePrefs, canVibrate: Boolean, onMetronome: ((MetronomePrefs) -> MetronomePrefs) -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
         SectionLabel("Metronome")
         Card {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -157,42 +212,5 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
             }
         }
-
-        if (onSetPro != null) {
-            SectionLabel("Developer")
-            Card {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    SwitchRow("Pro (testing)", "Unlock Pro features without a purchase. Debug builds only.", settings.pro, onSetPro)
-                }
-            }
-        }
-
-        SectionLabel("Custom tunings")
-        Card {
-            for ((i, t) in settings.customTunings.withIndex()) {
-                if (i > 0) HorizontalDivider(color = Line)
-                Row(
-                    Modifier.fillMaxWidth().clickable { onEditTuning(t) }.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.name, fontSize = 15.sp, color = TextHi)
-                        Text(
-                            "${t.instrument.label} · " + t.strings.joinToString(" ") { it.name(t.flats) },
-                            fontSize = 12.sp,
-                            color = TextLo,
-                        )
-                    }
-                    Text("Edit", fontSize = 12.sp, color = TextLo)
-                }
-            }
-            if (settings.customTunings.isNotEmpty()) HorizontalDivider(color = Line)
-            Box(
-                Modifier.fillMaxWidth().clickable { onEditTuning(null) }.padding(16.dp),
-            ) {
-                Text("+  New tuning", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextHi)
-            }
-        }
-        Spacer(Modifier.height(24.dp))
     }
 }

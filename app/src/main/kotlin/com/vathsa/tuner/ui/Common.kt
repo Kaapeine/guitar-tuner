@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,11 +163,15 @@ fun switchColors() = SwitchDefaults.colors(
     uncheckedBorderColor = LineStrong,
 )
 
-/** Bottom sheet: a black panel with a thin dark blue border. */
+/**
+ * Bottom sheet: a black panel with a thin dark blue border. However long its content, some of the screen
+ * stays visible above it, so it reads as a panel to swipe away.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PanelSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+    val maxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.82f
     // The border is drawn on our own column, so it moves with the sheet.
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -177,10 +183,10 @@ fun PanelSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0) },
     ) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding().bordered(shape, BlueDark).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).bordered(shape, BlueDark).navigationBarsPadding()) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp)
-                    .size(width = 32.dp, height = 2.dp).background(LineStrong),
+                    .size(width = 40.dp, height = 4.dp).clip(PillShape).background(TextLo),
             )
             content()
         }

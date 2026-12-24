@@ -162,6 +162,6 @@ fun LissajousLogo(modifier: Modifier = Modifier) {
             val y = center.y + amp * kotlin.math.sin(2 * t).toFloat()
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(path, TextHi, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, Blue, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

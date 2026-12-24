@@ -314,7 +314,8 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun discardUnfinished() = editStems { library.stemWorkDir(it).deleteRecursively() }
 
-    fun deleteStems() = editStems { library.deleteStems(it) }
+    /** Their sound goes back into the rest of the song. */
+    fun deleteStems(stems: Set<Stem>) = editStems { library.deleteStems(it, stems) }
 
     private fun editStems(edit: (SongLibrary.Song) -> Unit) {
         val song = _player.value?.song ?: return
@@ -375,13 +376,9 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         seek(p.position + seconds.toLong() * NativeEngine.SAMPLE_RATE)
     }
 
-    /** Sets loop start (A) at what's being heard now. */
-    fun setLoopA() = editLoop { p -> p.copy(loopA = p.position, loopB = p.loopB?.takeIf { it > p.position }) }
-
-    /** Sets loop end (B) at what's being heard now, and turns the loop on. */
-    fun setLoopB() = editLoop { p ->
-        val a = p.loopA ?: 0L
-        if (p.position <= a) p else p.copy(loopA = a, loopB = p.position, loopOn = true)
+    /** Loops [a, b), and turns the loop on. */
+    fun setLoop(a: Long, b: Long) = editLoop { p ->
+        if (p.recording || a < 0 || b > p.frames || b <= a) p else p.copy(loopA = a, loopB = b, loopOn = true)
     }
 
     fun toggleLoop() = editLoop { p -> if (p.loopReady) p.copy(loopOn = !p.loopOn) else p }

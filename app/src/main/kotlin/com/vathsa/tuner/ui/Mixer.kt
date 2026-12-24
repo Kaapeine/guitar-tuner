@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 private const val FADER_MIN_DB = -30f
 private const val TICKS = 21
 
-/** One channel of the mixer. [meter] (dBFS), if given, lights the ticks instead of the level. */
+/** One channel of the mixer. [meter] (dBFS), if given, is shown as ticks beside the fader. */
 class Strip(
     val name: String,
     val db: Float,
@@ -63,7 +63,7 @@ class Strip(
 @Composable
 fun Mixer(strips: List<Strip>, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val w = (maxWidth / strips.size).coerceIn(60.dp, 84.dp)
+        val w = (maxWidth / strips.size).coerceIn(80.dp, 100.dp)
         Row(Modifier.horizontalScroll(rememberScrollState()).fillMaxHeight()) {
             for (s in strips) key(s.name) { StripView(s, Modifier.width(w).fillMaxHeight()) }
         }
@@ -103,7 +103,7 @@ private fun StripView(s: Strip, modifier: Modifier) {
 }
 
 /**
- * A vertical fader between two columns of ticks. It moves by how far it's dragged, so touching it never
+ * A vertical fader, beside its meter if it has one. It moves by how far it's dragged, so touching it never
  * makes the level jump; double-tap goes back to 0 dB.
  */
 @Composable
@@ -135,27 +135,16 @@ private fun Fader(s: Strip, modifier: Modifier) {
                 }
             },
     ) {
-        val cap = Size(34.dp.toPx(), 26.dp.toPx())
+        val cap = Size(44.dp.toPx(), 26.dp.toPx())
         val travel = size.height - cap.height
         fun y(t: Float) = cap.height / 2 + (1 - t) * travel
         val at = (s.db - FADER_MIN_DB) / span
-        val lit = when {
-            !s.enabled -> -1f
-            s.meter != null -> 1 - s.meter.value / PracticeViewModel.MIN_DB
-            s.on -> at
-            else -> -1f
-        }
-        for (i in 0 until TICKS) {
-            val t = i / (TICKS - 1f)
-            val c = if (lit > 0f && t <= lit + 1e-4f) Blue else LineStrong
-            for (side in listOf(-1, 1)) {
-                drawLine(
-                    c,
-                    Offset(center.x + side * 21.dp.toPx(), y(t)),
-                    Offset(center.x + side * 25.dp.toPx(), y(t)),
-                    2.dp.toPx(),
-                    StrokeCap.Round,
-                )
+        if (s.meter != null) {
+            val lit = if (s.enabled) 1 - s.meter.value / PracticeViewModel.MIN_DB else -1f
+            for (i in 0 until TICKS) {
+                val t = i / (TICKS - 1f)
+                val c = if (lit > 0f && t <= lit + 1e-4f) Blue else LineStrong
+                drawLine(c, Offset(center.x - 32.dp.toPx(), y(t)), Offset(center.x - 27.dp.toPx(), y(t)), 2.dp.toPx(), StrokeCap.Round)
             }
         }
         // The slot, with a notch at 0 dB.
@@ -168,7 +157,7 @@ private fun Fader(s: Strip, modifier: Modifier) {
         drawRoundRect(Bg, top, cap, r)
         drawRoundRect(if (s.on && s.enabled) TextLo else LineStrong, top, cap, r, style = Stroke(1.dp.toPx()))
         drawLine(
-            if (s.on && s.enabled) TextHi else LineStrong,
+            if (s.on && s.enabled) Blue else LineStrong,
             Offset(top.x + 7.dp.toPx(), y(at)),
             Offset(top.x + cap.width - 7.dp.toPx(), y(at)),
             2.dp.toPx(),

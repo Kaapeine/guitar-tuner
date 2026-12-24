@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.asStateFlow
  * @property keepScreenOn keep the display awake while the app is open.
  * @property pro Pro features unlocked. Until Play Billing is in, only a debug-build switch
  *   sets it.
- * @property lastTool the tool to open in ("Tuner" / "Metronome").
  */
 data class Settings(
     val a4Hz: Int = Note.A4_DEFAULT.toInt(),
@@ -32,7 +31,6 @@ data class Settings(
     val keepScreenOn: Boolean = true,
     val metronome: MetronomePrefs = MetronomePrefs(),
     val pro: Boolean = false,
-    val lastTool: String = "Tuner",
 )
 
 /** How the metronome is shown. The pendulum is Pro. */
@@ -107,7 +105,6 @@ class SettingsStore private constructor(context: Context) {
             .putInt(KEY_VIBRATION, m.vibrationStrength)
             .putString(KEY_FACE, m.face.name)
             .putBoolean(KEY_PRO, next.pro)
-            .putString(KEY_LAST_TOOL, next.lastTool)
             .apply()
     }
 
@@ -148,7 +145,6 @@ class SettingsStore private constructor(context: Context) {
                 face = MetronomeFace.entries.firstOrNull { it.name == prefs.getString(KEY_FACE, null) } ?: d.face,
             ),
             pro = prefs.getBoolean(KEY_PRO, false),
-            lastTool = prefs.getString(KEY_LAST_TOOL, null) ?: "Tuner",
         )
     }
 
@@ -186,6 +182,5 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_VIBRATION = "vibration_strength"
         private const val KEY_FACE = "metronome_face"
         private const val KEY_PRO = "pro"
-        private const val KEY_LAST_TOOL = "last_tool"
     }
 }

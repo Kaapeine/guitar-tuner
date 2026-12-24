@@ -116,8 +116,8 @@ class SongLibrary private constructor(private val context: Context) {
     /** The stems separated so far. */
     fun stems(song: Song): List<Stem> = Stem.entries.filter { stemFile(song, it).exists() }
 
-    fun deleteStems(song: Song) {
-        for (s in Stem.entries) stemFile(song, s).delete()
+    fun deleteStems(song: Song, stems: Set<Stem>) {
+        for (s in stems) stemFile(song, s).delete()
     }
 
     fun delete(song: Song) {

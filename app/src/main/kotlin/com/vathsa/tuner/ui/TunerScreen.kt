@@ -7,22 +7,23 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalTextStyle
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,13 +40,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -78,14 +83,11 @@ fun TunerScreen(
     state: TunerUiState,
     tunings: List<Tuning>,
     onSelectTuning: (Tuning?) -> Unit,
-    /** Opens the app's own settings screen. */
+    /** Opens the tuner's settings. */
     onShowSettings: () -> Unit,
     onRequestPermission: () -> Unit,
     permanentlyDenied: Boolean,
     onOpenSettings: () -> Unit,
-    /** Debug builds only: tap to start/stop capturing raw audio. Null hides the button. */
-    onRecord: (() -> Unit)? = null,
-    recording: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
     Column(
@@ -102,19 +104,6 @@ fun TunerScreen(
                 TunerDisplay(state.reading, state.provisional, l.update, flats = state.tuning?.flats == true)
         }
         Spacer(Modifier.weight(1f))
-        if (onRecord != null) {
-            Text(
-                    if (recording) "■ STOP" else "REC",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = if (recording) TextHi else TextLo,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onRecord)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-        }
     }
         SettingsGear(onShowSettings)
     }
@@ -132,8 +121,13 @@ private fun TuningHeader(
     activeNote: Note?,
 ) {
     var open by remember { mutableStateOf(false) }
+    // The room under the button. A taller menu would be moved up, over the button; this one scrolls.
+    var bottom by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val bars = WindowInsets.systemBars.run { getTop(density) + getBottom(density) }
+    val room = with(density) { (LocalWindowInfo.current.containerSize.height - bars - bottom).toDp() } - MENU_GAP - MENU_MARGIN
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
+        Box(Modifier.onGloballyPositioned { bottom = it.boundsInWindow().bottom }) {
             // Fixed size so it doesn't resize with the tuning name ("DADGAD" vs "Eb Standard").
             OutlineButton(
                 onClick = { open = true },
@@ -160,8 +154,8 @@ private fun TuningHeader(
                 border = BorderStroke(1.dp, BlueDark),
                 // The menu anchors to the button's left edge; with a fixed width we can shift
                 // it left by half the difference so it's centred under the (centred) button.
-                modifier = Modifier.width(MENU_WIDTH),
-                offset = DpOffset((BUTTON_WIDTH - MENU_WIDTH) / 2, 8.dp),
+                modifier = Modifier.width(MENU_WIDTH).heightIn(max = room.coerceAtLeast(160.dp)),
+                offset = DpOffset((BUTTON_WIDTH - MENU_WIDTH) / 2, MENU_GAP),
             ) {
                 val options: List<Tuning?> = listOf(null) + tunings
                 for ((i, t) in options.withIndex()) {
@@ -222,6 +216,11 @@ private fun TuningHeader(
         }
     }
 }
+
+private val MENU_GAP = 8.dp
+
+/** Material keeps menus this far from the bottom of the window. */
+private val MENU_MARGIN = 48.dp
 
 /** Heading a tuning sits under in the menu: its instrument, or "Custom" for the user's own. */
 private fun menuGroup(t: Tuning): String = if (t in Tunings.all) t.instrument.label else "Custom"
