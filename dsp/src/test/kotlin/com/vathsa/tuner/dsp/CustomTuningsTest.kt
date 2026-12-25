@@ -72,6 +72,9 @@ class CustomTuningsTest {
         assertTrue(plausibleProvisional(1271.0, null)) // chromatic shows everything
         // Follows A4: at 432, an E2 played at 440-pitch is ~32 cents sharp, still near.
         assertTrue(plausibleProvisional(e2, Tunings.Standard, a4 = 432.0))
+        val c2 = Note.parse("C2")
+        assertTrue(plausibleProvisional(e2, Tunings.CStandard, target = c2)) // 4 semitones sharp
+        assertFalse(plausibleProvisional(1271.0, Tunings.CStandard, target = c2))
         assertTrue(abs(cents(e2, Note.parse("E2").frequency(432.0))) < 100)
     }
 }

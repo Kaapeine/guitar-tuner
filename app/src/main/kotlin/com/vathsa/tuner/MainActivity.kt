@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             tunings = tunings,
                             onSelectTuning = vm::selectTuning,
+                            onTarget = vm::setTarget,
                             onShowSettings = { panel = true },
                             onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
                             permanentlyDenied = permanentlyDenied,

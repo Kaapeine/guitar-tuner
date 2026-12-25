@@ -50,6 +50,16 @@ class NotesTest {
         assertEquals("C2", Tunings.CStandard.nearestString(66.0).note.toString())
     }
 
+    /** From Standard to C Standard every string starts nearer its neighbour's note, so one has to be chosen. */
+    @Test
+    fun aChosenStringIsReadHoweverFarOff() {
+        val lowE = Note.parse("E2").frequency()
+        assertEquals("F2", Tunings.CStandard.nearestString(lowE).note.toString())
+        val r = Tunings.CStandard.strings[0].read(lowE)
+        assertEquals("C2", r.note.toString())
+        assertEquals(400.0, r.cents, 1e-6)
+    }
+
     @Test
     fun `flat tunings are spelled with flats`() {
         assertEquals("Eb Ab Db Gb Bb Eb", Tunings.EbStandard.strings.joinToString(" ") { it.name(Tunings.EbStandard.flats) })

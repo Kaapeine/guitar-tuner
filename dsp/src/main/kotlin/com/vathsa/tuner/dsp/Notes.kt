@@ -35,6 +35,10 @@ data class Note(val midi: Int) {
 /** How far [frequencyHz] is from [note], in cents (+ = sharp, − = flat). */
 data class NoteReading(val note: Note, val frequencyHz: Double, val targetHz: Double, val cents: Double)
 
+/** [frequencyHz] measured against this note, however far away it is. */
+fun Note.read(frequencyHz: Double, a4: Double = Note.A4_DEFAULT): NoteReading =
+    frequency(a4).let { NoteReading(this, frequencyHz, it, cents(frequencyHz, it)) }
+
 fun cents(frequencyHz: Double, targetHz: Double): Double = 1200.0 * log2(frequencyHz / targetHz)
 
 /** Chromatic mode: the closest note on the whole 12-TET scale. */
@@ -57,9 +61,7 @@ data class Tuning(
 ) {
     /** Instrument mode: the closest string in this tuning, even if it's far off. */
     fun nearestString(frequencyHz: Double, a4: Double = Note.A4_DEFAULT): NoteReading =
-        strings
-            .map { NoteReading(it, frequencyHz, it.frequency(a4), cents(frequencyHz, it.frequency(a4))) }
-            .minBy { abs(it.cents) }
+        strings.map { it.read(frequencyHz, a4) }.minBy { abs(it.cents) }
 }
 
 object Tunings {

@@ -9,6 +9,7 @@ import com.vathsa.tuner.audio.MicSource
 import com.vathsa.tuner.dsp.CustomTunings
 import com.vathsa.tuner.dsp.Instrument
 import com.vathsa.tuner.dsp.plausibleProvisional
+import com.vathsa.tuner.dsp.read
 import com.vathsa.tuner.settings.Settings
 import com.vathsa.tuner.settings.SettingsStore
 import kotlinx.coroutines.flow.map
@@ -43,6 +44,8 @@ data class TunerUiState(
     val listen: ListenState = ListenState.NoPermission,
     /** null = chromatic mode. */
     val tuning: Tuning? = null,
+    /** The string being tuned, an index into [tuning]'s; null picks the nearest to what's heard. */
+    val target: Int? = null,
     val reading: NoteReading? = null,
     /** A just-plucked note that isn't confirmed yet; show it tentatively (no cents). */
     val provisional: NoteReading? = null,
@@ -70,11 +73,19 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
         settings.value.takeIf { it.rememberTuning }?.lastTuning?.let { name -> tunings.value.firstOrNull { it.name == name } },
     )
 
+    private val target = MutableStateFlow<Int?>(null)
+
+    /** Tunes one string only, whatever is played; null goes back to picking the nearest. */
+    fun setTarget(string: Int?) {
+        target.value = string
+    }
+
     fun onPermissionChanged(granted: Boolean) {
         hasPermission.value = granted
     }
 
     fun selectTuning(t: Tuning?) {
+        if (t != tuning.value) target.value = null
         tuning.value = t
         store.update { it.copy(lastTuning = t?.name) }
     }
@@ -114,13 +125,14 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
         if (granted) listenToMic() else flowOf(ListenState.NoPermission)
     }
 
-    val state: StateFlow<TunerUiState> = combine(listen, tuning.asStateFlow(), settings) { l, t, s ->
+    val state: StateFlow<TunerUiState> = combine(listen, tuning, target, settings) { l, t, i, s ->
         val a4 = s.a4Hz.toDouble()
         val update = (l as? ListenState.Listening)?.update
-        fun read(hz: Double) = t?.nearestString(hz, a4) ?: nearestNote(hz, a4)
+        val string = i?.let { t?.strings?.getOrNull(it) }
+        fun read(hz: Double) = string?.read(hz, a4) ?: t?.nearestString(hz, a4) ?: nearestNote(hz, a4)
         val reading = update?.frequencyHz?.let(::read)
-        val provisional = update?.provisionalHz?.takeIf { plausibleProvisional(it, t, a4) }?.let(::read)
-        TunerUiState(l, t, reading, provisional)
+        val provisional = update?.provisionalHz?.takeIf { plausibleProvisional(it, t, a4, string) }?.let(::read)
+        TunerUiState(l, t, i.takeIf { string != null }, reading, provisional)
     }.stateIn(
         viewModelScope,
         // UI stops collecting in the background → after 2 s the mic flow is cancelled and released.

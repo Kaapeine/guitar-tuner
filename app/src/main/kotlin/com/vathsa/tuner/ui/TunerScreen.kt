@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalTextStyle
@@ -40,6 +43,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -50,6 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -83,6 +88,8 @@ fun TunerScreen(
     state: TunerUiState,
     tunings: List<Tuning>,
     onSelectTuning: (Tuning?) -> Unit,
+    /** Tune only this string; null picks the nearest. */
+    onTarget: (Int?) -> Unit,
     /** Opens the tuner's settings. */
     onShowSettings: () -> Unit,
     onRequestPermission: () -> Unit,
@@ -95,7 +102,7 @@ fun TunerScreen(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = TopBarHeight + 4.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TuningHeader(state.tuning, tunings, onSelectTuning, activeNote = (state.provisional ?: state.reading)?.note)
+        TuningHeader(state.tuning, tunings, onSelectTuning, state.target, onTarget, activeNote = (state.provisional ?: state.reading)?.note)
         Spacer(Modifier.weight(1f))
         when (val l = state.listen) {
             ListenState.NoPermission -> PermissionPrompt(permanentlyDenied, onRequestPermission, onOpenSettings)
@@ -111,13 +118,15 @@ fun TunerScreen(
 
 /**
  * Tuning name as a dropdown, with that tuning's string notes underneath.
- * The string currently being played is shown brighter.
+ * The string currently being played is shown brighter. Tapping one tunes only that string.
  */
 @Composable
 private fun TuningHeader(
     selected: Tuning?,
     tunings: List<Tuning>,
     onSelect: (Tuning?) -> Unit,
+    target: Int?,
+    onTarget: (Int?) -> Unit,
     activeNote: Note?,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -197,23 +206,42 @@ private fun TuningHeader(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.height(44.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             if (selected == null) {
                 Text("Any note", fontSize = 15.sp, color = TextLo)
             } else {
-                for (n in selected.strings) {
-                    val on = n == activeNote
-                    Text(
-                        n.name(selected.flats),
-                        fontSize = 15.sp,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                        color = if (on) TextHi else TextLo,
-                        modifier = Modifier.blueUnderline(on),
-                    )
+                for ((i, n) in selected.strings.withIndex()) {
+                    val chosen = i == target
+                    val on = chosen || (target == null && n == activeNote)
+                    Box(
+                        Modifier.weight(1f, fill = false).size(44.dp).clip(CircleShape)
+                            .background(if (chosen) Blue else Color.Transparent)
+                            .selectable(chosen, role = Role.RadioButton) { onTarget(if (chosen) null else i) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            n.name(selected.flats),
+                            fontSize = 15.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            color = if (on) TextHi else TextLo,
+                            modifier = Modifier.blueUnderline(on && !chosen),
+                        )
+                    }
                 }
             }
         }
+        // Kept, empty, in chromatic mode, so the rest doesn't move.
+        Text(
+            when {
+                selected == null -> ""
+                target == null -> "Tap a string to tune only that one"
+                else -> "Tuning one string. Tap it again for auto"
+            },
+            fontSize = 12.sp,
+            color = TextLo,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -370,6 +398,7 @@ private fun TunerScreenPreview() {
             ),
             tunings = Tunings.all,
             onSelectTuning = {},
+            onTarget = {},
             onShowSettings = {},
             onRequestPermission = {},
             permanentlyDenied = false,

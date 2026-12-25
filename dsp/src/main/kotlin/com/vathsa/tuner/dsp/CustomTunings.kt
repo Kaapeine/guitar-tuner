@@ -77,7 +77,9 @@ object CustomTunings {
 /**
  * Whether a provisional (not yet confirmed) reading is worth showing. In a tuning, only
  * near one of its strings: that hides pick noise, other strings' overtones and most of a
- * voice. Chromatic mode has nothing to compare against, so it shows everything.
+ * voice. Chromatic mode has nothing to compare against, so it shows everything. With a [target]
+ * string only that one counts, and it may be far off: it's likely coming from another tuning.
  */
-fun plausibleProvisional(frequencyHz: Double, tuning: Tuning?, a4: Double = Note.A4_DEFAULT): Boolean =
-    tuning == null || tuning.strings.any { abs(cents(frequencyHz, it.frequency(a4))) < 100 }
+fun plausibleProvisional(frequencyHz: Double, tuning: Tuning?, a4: Double = Note.A4_DEFAULT, target: Note? = null): Boolean =
+    if (target != null) abs(cents(frequencyHz, target.frequency(a4))) < 700
+    else tuning == null || tuning.strings.any { abs(cents(frequencyHz, it.frequency(a4))) < 100 }
