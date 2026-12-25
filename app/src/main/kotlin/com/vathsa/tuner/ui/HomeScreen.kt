@@ -43,8 +43,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Where the app opens and every tool goes back to: the logo, moving, with a tool in each corner. A whole
- * quarter of the screen opens its tool, so the corners needn't be reached.
+ * Where the app opens and every tool goes back to: the logo, moving, with a tool in each corner.
  */
 @Composable
 fun HomeScreen(
@@ -92,11 +91,10 @@ fun HomeScreen(
 private fun Corner(label: String, corner: Alignment, modifier: Modifier, onClick: () -> Unit, glyph: DrawScope.() -> Unit) {
     val top = corner == Alignment.TopStart || corner == Alignment.TopEnd
     val start = corner == Alignment.TopStart || corner == Alignment.BottomStart
-    Box(
-        modifier.fillMaxHeight().clip(CardShape).clickable(role = Role.Button, onClick = onClick).padding(24.dp),
-        contentAlignment = corner,
-    ) {
+    Box(modifier.fillMaxHeight().padding(16.dp), contentAlignment = corner) {
+        // Only the glyph and label take touches, with a small margin; the rest of the quarter does nothing.
         Column(
+            Modifier.clip(CardShape).clickable(role = Role.Button, onClick = onClick).padding(8.dp),
             horizontalAlignment = if (start) Alignment.Start else Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
