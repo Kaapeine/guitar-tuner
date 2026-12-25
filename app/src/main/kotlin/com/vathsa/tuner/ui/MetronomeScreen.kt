@@ -74,8 +74,6 @@ fun MetronomeScreen(
     onShowSettings: () -> Unit,
     /** Show the pendulum instead of the dial. */
     pendulum: PendulumState? = null,
-    /** Pro unlocked: the pendulum face is available. */
-    pro: Boolean = false,
     /** Switch face (Dial ↔ Pendulum). */
     onFace: (MetronomeFace) -> Unit = {},
     /** Pendulum let go: start from its release phase. */
@@ -83,7 +81,6 @@ fun MetronomeScreen(
     onStop: () -> Unit = {},
 ) {
     var sheet by remember { mutableStateOf<Practice?>(null) }
-    var proSheet by remember { mutableStateOf(false) }
     val shownBpm = if (playing && prefs.trainerOn) clock.liveBpm ?: prefs.bpm.toDouble() else prefs.bpm.toDouble()
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -91,16 +88,10 @@ fun MetronomeScreen(
     SettingsGear(onShowSettings)
     // Face toggle, beside the gear: shows the face you'd switch to.
     IconButton(
-        onClick = {
-            when {
-                pendulum != null -> onFace(MetronomeFace.Dial)
-                pro -> onFace(MetronomeFace.Pendulum)
-                else -> proSheet = true
-            }
-        },
+        onClick = { onFace(if (pendulum != null) MetronomeFace.Dial else MetronomeFace.Pendulum) },
         modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 52.dp),
     ) {
-        FaceIcon(showPendulum = pendulum == null, locked = pendulum == null && !pro)
+        FaceIcon(showPendulum = pendulum == null)
     }
     Column(
         Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = TopBarHeight, bottom = 4.dp),
@@ -189,15 +180,6 @@ fun MetronomeScreen(
         }
         Spacer(Modifier.height(16.dp))
     }
-    }
-
-    if (proSheet) {
-        PanelSheet({ proSheet = false }) {
-            ProSheetContent(
-                "Pendulum",
-                "A wind-up pendulum metronome: drag the weight along the tempo scale, flick it to start.",
-            )
-        }
     }
 
     sheet?.let { which ->

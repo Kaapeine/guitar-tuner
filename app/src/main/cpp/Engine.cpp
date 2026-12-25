@@ -58,28 +58,31 @@ oboe::Result Engine::openLocked(const Config &config) {
     }
     mOutChannels = mOut->getChannelCount();
 
-    oboe::AudioStreamBuilder in;
-    in.setDirection(oboe::Direction::Input)
-        ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-        ->setSharingMode(oboe::SharingMode::Exclusive)
-        ->setFormat(oboe::AudioFormat::Float)
-        ->setChannelCount(oboe::ChannelCount::Mono)
-        ->setSampleRate(mOut->getSampleRate())
-        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
-        ->setInputPreset(config.inputPreset)
-        // Read non-blockingly from the output callback (FullDuplexStream); no callback of its own.
-        ->setErrorCallback(this);
-    // Large input buffer: the input is drained every output callback, the size only bounds how
-    // much can pile up if a callback is late.
-    in.setBufferCapacityInFrames(mOut->getBufferCapacityInFrames() * 2);
-    r = in.openStream(mIn);
-    if (r != oboe::Result::OK) {
-        LOGW("Input open failed: %s", oboe::convertToText(r));
-        mOut->close();
-        mOut.reset();
-        mIn.reset();
-        return r;
+    if (config.input) {
+        oboe::AudioStreamBuilder in;
+        in.setDirection(oboe::Direction::Input)
+            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+            ->setSharingMode(oboe::SharingMode::Exclusive)
+            ->setFormat(oboe::AudioFormat::Float)
+            ->setChannelCount(oboe::ChannelCount::Mono)
+            ->setSampleRate(mOut->getSampleRate())
+            ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+            ->setInputPreset(config.inputPreset)
+            // Read non-blockingly from the output callback (FullDuplexStream); no callback of its own.
+            ->setErrorCallback(this);
+        // Large input buffer: the input is drained every output callback, the size only bounds how
+        // much can pile up if a callback is late.
+        in.setBufferCapacityInFrames(mOut->getBufferCapacityInFrames() * 2);
+        r = in.openStream(mIn);
+        if (r != oboe::Result::OK) {
+            LOGW("Input open failed: %s", oboe::convertToText(r));
+            mOut->close();
+            mOut.reset();
+            mIn.reset();
+            return r;
+        }
     }
+    mHasInput = mIn != nullptr;
 
     const int32_t burst = mOut->getFramesPerBurst();
     mOut->setBufferSizeInFrames(std::max(1, config.bufferBursts) * burst);
@@ -99,7 +102,7 @@ oboe::Result Engine::openLocked(const Config &config) {
     mRunning = true;
     LOGI("Started: %d Hz, burst %d, buffer %d, out MMAP %d, in MMAP %d, preset %d",
          mOut->getSampleRate(), burst, mOut->getBufferSizeInFrames(),
-         oboe::OboeExtensions::isMMapUsed(mOut.get()), oboe::OboeExtensions::isMMapUsed(mIn.get()),
+         oboe::OboeExtensions::isMMapUsed(mOut.get()), mIn ? oboe::OboeExtensions::isMMapUsed(mIn.get()) : -1,
          static_cast<int>(config.inputPreset));
     return oboe::Result::OK;
 }
@@ -358,7 +361,7 @@ void Engine::setMonitor(bool enabled, float gain) {
 
 bool Engine::startCalibration(std::vector<float> stimulus, int32_t captureFrames) {
     std::lock_guard<std::mutex> lock(mLock);
-    if (!mRunning) return false;
+    if (!mRunning || !mIn) return false;
     auto *cal = new Calibration();
     cal->stimulus = std::move(stimulus);
     cal->capture.assign(static_cast<size_t>(captureFrames), 0.f);
@@ -376,13 +379,23 @@ std::vector<float> Engine::takeCalibrationCapture() {
     return out;
 }
 
+oboe::Result Engine::start() {
+    return mHasInput ? FullDuplexStream::start() : mOut->requestStart();
+}
+
+oboe::DataCallbackResult Engine::onAudioReady(oboe::AudioStream *stream, void *audioData, int32_t numFrames) {
+    if (mHasInput) return FullDuplexStream::onAudioReady(stream, audioData, numFrames);
+    std::fill_n(static_cast<float *>(audioData), static_cast<size_t>(numFrames) * mOutChannels, 0.f);
+    return onBothStreamsReady(nullptr, 0, audioData, numFrames);
+}
+
 oboe::DataCallbackResult Engine::onBothStreamsReady(
     const void *inputData, int numInputFrames, void *outputData, int numOutputFrames) {
     const auto *in = static_cast<const float *>(inputData);
     auto *out = static_cast<float *>(outputData); // FullDuplexStream has zeroed it
     const int ch = mOutChannels;
 
-    if (numInputFrames < numOutputFrames) mInputShort.fetch_add(1, std::memory_order_relaxed);
+    if (mHasInput && numInputFrames < numOutputFrames) mInputShort.fetch_add(1, std::memory_order_relaxed);
 
     float peak = 0.f;
     for (int i = 0; i < numInputFrames; ++i) peak = std::max(peak, std::fabs(in[i]));
@@ -439,7 +452,7 @@ Engine::Info Engine::info() {
     Info i;
     i.restarts = mRestarts.load(std::memory_order_relaxed);
     i.inputShortCallbacks = mInputShort.load(std::memory_order_relaxed);
-    if (!mOut || !mIn) return i;
+    if (!mOut) return i;
     i.sampleRate = mOut->getSampleRate();
     i.audioApi = static_cast<int32_t>(mOut->getAudioApi());
     i.outFramesPerBurst = mOut->getFramesPerBurst();
@@ -449,15 +462,16 @@ Engine::Info Engine::info() {
     i.outExclusive = mOut->getSharingMode() == oboe::SharingMode::Exclusive;
     i.outLowLatency = mOut->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
     i.outMMap = oboe::OboeExtensions::isMMapUsed(mOut.get());
+    if (auto x = mOut->getXRunCount()) i.outXRuns = x.value();
+    i.outLatencyMicros = latencyMicros(mOut.get());
+    i.outDeviceId = mOut->getDeviceId();
+    if (!mIn) return i;
     i.inFramesPerBurst = mIn->getFramesPerBurst();
     i.inExclusive = mIn->getSharingMode() == oboe::SharingMode::Exclusive;
     i.inLowLatency = mIn->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
     i.inMMap = oboe::OboeExtensions::isMMapUsed(mIn.get());
-    if (auto x = mOut->getXRunCount()) i.outXRuns = x.value();
     if (auto x = mIn->getXRunCount()) i.inXRuns = x.value();
-    i.outLatencyMicros = latencyMicros(mOut.get());
     i.inLatencyMicros = latencyMicros(mIn.get());
-    i.outDeviceId = mOut->getDeviceId();
     i.inDeviceId = mIn->getDeviceId();
     i.inputPreset = static_cast<int32_t>(mIn->getInputPreset());
     return i;

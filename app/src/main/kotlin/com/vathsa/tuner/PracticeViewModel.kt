@@ -120,6 +120,9 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     val diagnostics: StateFlow<Diagnostics> = _diagnostics.asStateFlow()
 
     private var engineStarted = false
+
+    /** The engine has the mic, not just the output. */
+    private var micOn = false
     private var engineError: String? = null
     private var poll: Job? = null
     private var importJob: Job? = null
@@ -195,10 +198,12 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Engine lifecycle ---
 
-    /** The practice screen is showing and the mic is granted: run the engine. */
-    fun enter() {
-        if (engineStarted) return
-        val err = NativeEngine.start(_diagnostics.value.preset, _diagnostics.value.bufferBursts)
+    /** The practice screen is showing: run the engine, with the [mic] if it's allowed. */
+    fun enter(mic: Boolean) {
+        if (engineStarted && micOn == mic) return
+        leave()
+        micOn = mic
+        val err = NativeEngine.start(_diagnostics.value.preset, _diagnostics.value.bufferBursts, mic)
         engineStarted = err == null
         engineError = err?.let { "Couldn't start audio (Oboe error $it)" }
         if (engineStarted) {
@@ -236,7 +241,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         _diagnostics.update { transform(it).copy(lastMeasurement = null) }
         if (engineStarted) {
             leave()
-            enter()
+            enter(micOn)
             engineError?.let { e -> _player.update { it?.copy(message = e) } }
         }
     }
@@ -341,7 +346,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
         val p = _player.value ?: return false
         if (!p.loaded) return false
         if (!engineStarted) {
-            _player.update { it?.copy(message = engineError ?: "Practice needs microphone access") }
+            _player.update { it?.copy(message = engineError ?: "Audio isn't running") }
             return false
         }
         if (!holdsFocus) {
@@ -455,7 +460,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
     /** Measures the round trip on the current route (chirps through the output) and saves it. */
     fun measureLatency() {
         val p = _player.value ?: return
-        if (!engineStarted || p.measuring || p.recording) return
+        if (!engineStarted || !micOn || p.measuring || p.recording) return
         pause()
         viewModelScope.launch {
             _player.update { it?.copy(measuring = true, message = null) }
@@ -479,6 +484,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The latency to line takes up with, for the route the engine is on now. */
     private fun timing(): Timing? {
+        if (!micOn) return null
         val info = NativeEngine.info().takeIf { it.sampleRate > 0 } ?: return null
         val out = AudioRoutes.device(audioManager, info.outDeviceId, output = true)
         val inp = AudioRoutes.device(audioManager, info.inDeviceId, output = false)
@@ -504,7 +510,7 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun startRecording() {
         val p = _player.value ?: return
-        if (!p.loaded || !engineStarted || recJob?.isActive == true || p.measuring) return
+        if (!p.loaded || !engineStarted || !micOn || recJob?.isActive == true || p.measuring) return
         val timing = timing() ?: run {
             _player.update { it?.copy(message = "Audio isn't running") }
             return

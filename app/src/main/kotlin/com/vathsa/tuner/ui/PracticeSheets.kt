@@ -230,6 +230,7 @@ fun TakeSheet(player: PracticeViewModel.Player, onDelete: () -> Unit) {
 @Composable
 fun SetupSheet(
     player: PracticeViewModel.Player,
+    micGranted: Boolean,
     diagnostics: StateFlow<PracticeViewModel.Diagnostics>?,
     onMeasure: () -> Unit,
     onPreset: (NativeEngine.InputPreset) -> Unit,
@@ -240,6 +241,7 @@ fun SetupSheet(
         val t = player.timing
         Text(
             when {
+                !micGranted -> "Recording and measuring need the microphone."
                 t == null -> "Waiting for audio…"
                 t.calibrated -> "Measured: %.1f ms on %s".format(t.ms, t.route)
                 else -> "Estimated: %.1f ms on %s (not measured)".format(t.ms, t.route)
@@ -256,8 +258,8 @@ fun SetupSheet(
             modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
         )
         PillButton(
-            if (player.measuring) "Listening…" else "Measure",
-            enabled = !player.measuring && !player.recording && t != null,
+            if (!micGranted) "Allow microphone" else if (player.measuring) "Listening…" else "Measure",
+            enabled = !micGranted || (!player.measuring && !player.recording && t != null),
             onClick = onMeasure,
         )
         player.message?.let { Text(it, color = TextHi, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp)) }

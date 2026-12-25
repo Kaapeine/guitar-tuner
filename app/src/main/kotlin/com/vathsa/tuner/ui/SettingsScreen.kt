@@ -40,8 +40,8 @@ fun SettingsScreen(
     settings: Settings,
     onBack: () -> Unit,
     onSetKeepScreenOn: (Boolean) -> Unit,
-    /** Debug builds only: unlock Pro without billing, for testing. Null hides it. */
-    onSetPro: ((Boolean) -> Unit)?,
+    version: String,
+    onCredits: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -61,13 +61,19 @@ fun SettingsScreen(
             }
         }
 
-        if (onSetPro != null) {
-            SectionLabel("Developer")
-            Card {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    SwitchRow("Pro (testing)", "Unlock Pro features without a purchase. Debug builds only.", settings.pro, onSetPro)
-                }
+        SectionLabel("About")
+        Card {
+            Row(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Version", fontSize = 15.sp, color = TextHi, modifier = Modifier.weight(1f))
+                Text(version, fontSize = 15.sp, color = TextLo)
             }
+            HorizontalDivider(color = Line)
+            Text(
+                "Credits",
+                fontSize = 15.sp,
+                color = TextHi,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onCredits).padding(16.dp),
+            )
         }
         Spacer(Modifier.height(24.dp))
     }

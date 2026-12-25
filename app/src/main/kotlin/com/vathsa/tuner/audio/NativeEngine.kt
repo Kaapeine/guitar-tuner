@@ -5,7 +5,7 @@ package com.vathsa.tuner.audio
  * anything that must line up with what's playing (monitoring, recording, song playback) is
  * sample-aligned. See app/src/main/cpp/Engine.h.
  *
- * One engine per process. Caller must hold RECORD_AUDIO before [start].
+ * One engine per process.
  */
 object NativeEngine {
     init {
@@ -69,9 +69,12 @@ object NativeEngine {
         }
     }
 
-    /** @return null on success, else Oboe's error code. */
-    fun start(preset: InputPreset, bufferBursts: Int): Int? =
-        nativeStart(preset.id, bufferBursts).takeIf { it != 0 }
+    /**
+     * With [mic] false it only plays; true needs RECORD_AUDIO.
+     * @return null on success, else Oboe's error code.
+     */
+    fun start(preset: InputPreset, bufferBursts: Int, mic: Boolean): Int? =
+        nativeStart(preset.id, bufferBursts, mic).takeIf { it != 0 }
 
     fun stop() = nativeStop()
     val running: Boolean get() = nativeIsRunning()
@@ -160,7 +163,7 @@ object NativeEngine {
     private external fun nativeSetTranspose(semitones: Float)
     private external fun nativeSetSongGain(gain: Float)
     private external fun nativePlayerState(): LongArray
-    private external fun nativeStart(inputPreset: Int, bufferBursts: Int): Int
+    private external fun nativeStart(inputPreset: Int, bufferBursts: Int, input: Boolean): Int
     private external fun nativeStop()
     private external fun nativeIsRunning(): Boolean
     private external fun nativeSetMonitor(enabled: Boolean, gain: Float)

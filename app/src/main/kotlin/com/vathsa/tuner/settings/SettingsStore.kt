@@ -20,8 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
  * @property lastTuning name of the last-selected tuning (null = chromatic). Saved always,
  *   so turning [rememberTuning] on later picks up the current one.
  * @property keepScreenOn keep the display awake while the app is open.
- * @property pro Pro features unlocked. Until Play Billing is in, only a debug-build switch
- *   sets it.
  */
 data class Settings(
     val a4Hz: Int = Note.A4_DEFAULT.toInt(),
@@ -30,10 +28,9 @@ data class Settings(
     val customTunings: List<Tuning> = emptyList(),
     val keepScreenOn: Boolean = true,
     val metronome: MetronomePrefs = MetronomePrefs(),
-    val pro: Boolean = false,
 )
 
-/** How the metronome is shown. The pendulum is Pro. */
+/** How the metronome is shown. */
 enum class MetronomeFace { Dial, Pendulum }
 
 /**
@@ -104,7 +101,6 @@ class SettingsStore private constructor(context: Context) {
             .putBoolean(KEY_VIBRATE, m.vibrate)
             .putInt(KEY_VIBRATION, m.vibrationStrength)
             .putString(KEY_FACE, m.face.name)
-            .putBoolean(KEY_PRO, next.pro)
             .apply()
     }
 
@@ -144,7 +140,6 @@ class SettingsStore private constructor(context: Context) {
                 vibrationStrength = prefs.int(KEY_VIBRATION, d.vibrationStrength, 1..100),
                 face = MetronomeFace.entries.firstOrNull { it.name == prefs.getString(KEY_FACE, null) } ?: d.face,
             ),
-            pro = prefs.getBoolean(KEY_PRO, false),
         )
     }
 
@@ -181,6 +176,5 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_VIBRATE = "vibrate"
         private const val KEY_VIBRATION = "vibration_strength"
         private const val KEY_FACE = "metronome_face"
-        private const val KEY_PRO = "pro"
     }
 }

@@ -19,10 +19,11 @@ Engine &engine() {
 extern "C" {
 
 JNIEXPORT jint JNICALL
-Java_com_vathsa_tuner_audio_NativeEngine_nativeStart(JNIEnv *, jobject, jint inputPreset, jint bufferBursts) {
+Java_com_vathsa_tuner_audio_NativeEngine_nativeStart(JNIEnv *, jobject, jint inputPreset, jint bufferBursts, jboolean input) {
     Engine::Config c;
     c.inputPreset = static_cast<oboe::InputPreset>(inputPreset);
     c.bufferBursts = bufferBursts;
+    c.input = input;
     return static_cast<jint>(engine().startEngine(c));
 }
 

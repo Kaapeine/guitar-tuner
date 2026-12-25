@@ -36,6 +36,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vathsa.tuner.settings.MetronomeFace
 import com.vathsa.tuner.ui.BackButton
+import com.vathsa.tuner.ui.ConfirmDialog
+import com.vathsa.tuner.ui.CreditsScreen
 import com.vathsa.tuner.ui.HomeScreen
 import com.vathsa.tuner.ui.MetronomeScreen
 import com.vathsa.tuner.ui.MetronomeSettingsSheet
@@ -54,7 +56,7 @@ import kotlinx.coroutines.launch
 /** The fade from one screen to the next. */
 private const val FADE_MS = 250
 
-internal enum class Screen { Home, Tuner, Metronome, Practice, Settings, EditTuning }
+internal enum class Screen { Home, Tuner, Metronome, Practice, Settings, Credits, EditTuning }
 
 /** Kept while the app runs, but not saved: the app always opens on the home screen. */
 internal class NavigationViewModel : ViewModel() {
@@ -99,9 +101,15 @@ class MainActivity : ComponentActivity() {
                 var panel by navigation::panel
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
                 // Back goes home from anywhere, except from the tuning editor, which goes to the tuner's
-                // settings; at home it leaves the app as usual. A song that's open closes first.
+                // settings, and the credits, opened from the app's; at home it leaves the app as usual. A song that's open closes first.
                 val goHome = { screen = Screen.Home }
-                BackHandler(enabled = screen != Screen.Home) { screen = if (screen == Screen.EditTuning) Screen.Tuner else Screen.Home }
+                BackHandler(enabled = screen != Screen.Home) {
+                    screen = when (screen) {
+                        Screen.EditTuning -> Screen.Tuner
+                        Screen.Credits -> Screen.Settings
+                        else -> Screen.Home
+                    }
+                }
                 val appSettings by vm.settings.collectAsStateWithLifecycle()
                 val playing by metronome.playing.collectAsStateWithLifecycle()
                 // One clock for both metronome tabs, so switching between them keeps the beat.
@@ -120,11 +128,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(screen) { if (screen != Screen.Metronome) metronome.stop() }
                 var asked by rememberSaveable { mutableStateOf(false) }
                 var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
+                // Practice wanted the mic, but only the Settings app can allow it.
+                var micHelp by rememberSaveable { mutableStateOf(false) }
 
                 val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                     vm.onPermissionChanged(granted)
                     // Denied and Android won't show the dialog again → only Settings can fix it.
                     permanentlyDenied = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+                    if (permanentlyDenied && screen == Screen.Practice) micHelp = true
                 }
 
                 // Re-check on every resume, e.g. coming back from the Settings app.
@@ -135,10 +146,9 @@ class MainActivity : ComponentActivity() {
                     onPauseOrDispose {}
                 }
 
-                // Asked when a tool first needs it.
+                // The tuner is no use without it, so it asks at once. Practice asks when you record.
                 LaunchedEffect(screen) {
-                    val needed = screen == Screen.Tuner || screen == Screen.Practice
-                    if (needed && !asked && !hasMicPermission()) {
+                    if (screen == Screen.Tuner && !asked && !hasMicPermission()) {
                         asked = true
                         launcher.launch(Manifest.permission.RECORD_AUDIO)
                     }
@@ -186,8 +196,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Screen.Metronome -> Box(Modifier.fillMaxSize()) {
                             val m = appSettings.metronome
-                            // The pendulum is Pro; without it the dial shows whatever was saved.
-                            val pendulumFace = m.face == MetronomeFace.Pendulum && appSettings.pro
+                            val pendulumFace = m.face == MetronomeFace.Pendulum
                             // The pendulum's first click lands where its swing ends.
                             val startPendulum = {
                                 metronome.start(clock.prepareStart(pendulum.releasePhase(), m.bpm.toDouble()))
@@ -212,7 +221,6 @@ class MainActivity : ComponentActivity() {
                                 pendulum = if (pendulumFace) pendulum else null,
                                 onRelease = startPendulum,
                                 onStop = metronome::stop,
-                                pro = appSettings.pro,
                                 onFace = { f -> metronome.update { it.copy(face = f) } },
                             )
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
@@ -224,8 +232,25 @@ class MainActivity : ComponentActivity() {
                             val player by practice.player.collectAsStateWithLifecycle()
                             // The engine runs while this screen shows (and comes back with the app).
                             LifecycleResumeEffect(micGranted) {
-                                if (micGranted) practice.enter()
+                                practice.enter(micGranted)
                                 onPauseOrDispose {}
+                            }
+                            // Runs the action, or without the mic asks for that instead.
+                            val withMic = { action: () -> Unit ->
+                                when {
+                                    micGranted -> action()
+                                    permanentlyDenied -> micHelp = true
+                                    else -> launcher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                            if (micHelp) {
+                                ConfirmDialog(
+                                    title = "Microphone access is off",
+                                    text = "Songs play without it. To record, hear yourself or measure the timing, turn it on in Settings → Permissions.",
+                                    confirm = "Open settings",
+                                    onConfirm = { micHelp = false; openAppSettings() },
+                                    onDismiss = { micHelp = false },
+                                )
                             }
                             val p = player
                             if (p != null) {
@@ -240,6 +265,7 @@ class MainActivity : ComponentActivity() {
                                     diagnostics = if (BuildConfig.DEBUG) practice.diagnostics else null,
                                     onPreset = practice::setPreset,
                                     onBufferBursts = practice::setBufferBursts,
+                                    micGranted = micGranted,
                                     separating = separating,
                                     separateError = failure?.takeIf { it.songId == p.song.id }?.message,
                                     onSeparate = { stems ->
@@ -262,14 +288,14 @@ class MainActivity : ComponentActivity() {
                                     onToggleLoop = practice::toggleLoop,
                                     onClearLoop = practice::clearLoop,
                                     onTranspose = practice::setTranspose,
-                                    onRecord = practice::toggleRecord,
+                                    onRecord = { withMic(practice::toggleRecord) },
                                     onDeleteTake = practice::deleteTake,
                                     onHearTake = practice::setHearTake,
                                     onTakeDb = practice::setTakeDb,
                                     onSongDb = practice::setSongDb,
-                                    onMonitor = practice::setMonitor,
+                                    onMonitor = { on -> withMic { practice.setMonitor(on) } },
                                     onMonitorDb = practice::setMonitorDb,
-                                    onMeasure = practice::measureLatency,
+                                    onMeasure = { withMic(practice::measureLatency) },
                                     onDismissMessage = practice::dismissMessage,
                                 )
                             } else {
@@ -282,8 +308,6 @@ class MainActivity : ComponentActivity() {
                                     songs = songs,
                                     library = practice.library,
                                     import = import,
-                                    micGranted = micGranted,
-                                    onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
                                     onAdd = { pick.launch(arrayOf("audio/*")) },
                                     onCancelImport = practice::cancelImport,
                                     onDismissError = practice::dismissImportError,
@@ -298,9 +322,11 @@ class MainActivity : ComponentActivity() {
                                 settings = appSettings,
                                 onBack = goHome,
                                 onSetKeepScreenOn = vm::setKeepScreenOn,
-                                onSetPro = if (BuildConfig.DEBUG) vm::setPro else null,
+                                version = BuildConfig.VERSION_NAME,
+                                onCredits = { screen = Screen.Credits },
                             )
                         }
+                        Screen.Credits -> CreditsScreen { screen = Screen.Settings }
                         Screen.EditTuning -> {
                             val settings by vm.settings.collectAsStateWithLifecycle()
                             // Not looked up again after saving or deleting, or it would turn into "new" as it fades.

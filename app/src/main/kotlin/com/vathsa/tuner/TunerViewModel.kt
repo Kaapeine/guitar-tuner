@@ -96,8 +96,6 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKeepScreenOn(on: Boolean) = store.update { it.copy(keepScreenOn = on) }
 
-    fun setPro(on: Boolean) = store.update { it.copy(pro = on) }
-
     /** Names a tuning can't use: every preset and custom tuning except [editing] itself. */
     fun takenNames(editing: Tuning?): List<String> = tunings.value.filter { it != editing }.map { it.name }
 

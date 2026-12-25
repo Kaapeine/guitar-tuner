@@ -47,8 +47,6 @@ fun PracticeLibraryScreen(
     songs: List<SongLibrary.Song>,
     library: SongLibrary,
     import: PracticeViewModel.Import,
-    micGranted: Boolean,
-    onRequestPermission: () -> Unit,
     onAdd: () -> Unit,
     onCancelImport: () -> Unit,
     onDismissError: () -> Unit,
@@ -66,7 +64,6 @@ fun PracticeLibraryScreen(
             ) { PlusIcon(Modifier.size(18.dp)) }
         }
         Column(Modifier.fillMaxSize().padding(top = TopBarHeight)) {
-            if (!micGranted) Notice("Practice needs the microphone, to record you and let you hear yourself.", "Allow", onRequestPermission)
             import.error?.let { Notice(it, "OK", onDismissError) }
             import.progress?.let { p ->
                 Notice("Importing…", "Cancel", onCancelImport)

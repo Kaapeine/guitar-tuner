@@ -19,8 +19,8 @@ android {
         applicationId = "com.vathsa.tuner"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         ndk {
             // Phones (64- and 32-bit ARM) and the x86_64 emulator.
@@ -87,7 +87,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true // for BuildConfig.DEBUG (debug-only record button)
+        buildConfig = true // for BuildConfig.DEBUG (debug-only screens and settings)
         prefab = true // native packages from AARs (Oboe)
     }
 }

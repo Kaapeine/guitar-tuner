@@ -80,6 +80,8 @@ fun PracticePlayerScreen(
     diagnostics: StateFlow<PracticeViewModel.Diagnostics>?,
     onPreset: (NativeEngine.InputPreset) -> Unit,
     onBufferBursts: (Int) -> Unit,
+    /** Without it, recording, hearing yourself and measuring ask for it. */
+    micGranted: Boolean,
     separating: StemService.State?,
     separateError: String?,
     onSeparate: (Set<Stem>) -> Unit,
@@ -170,7 +172,7 @@ fun PracticePlayerScreen(
                 Sheet.Stems -> StemsSheet(player, separating, separateError, onSeparate, onStopSeparating, onDiscardUnfinished, onDeleteStems)
                 Sheet.Take -> TakeSheet(player) { onDeleteTake(); sheet = null }
                 Sheet.Key -> KeySheet(player.transpose, onTranspose)
-                Sheet.Setup -> SetupSheet(player, diagnostics, onMeasure, onPreset, onBufferBursts)
+                Sheet.Setup -> SetupSheet(player, micGranted, diagnostics, onMeasure, onPreset, onBufferBursts)
             }
         }
     }

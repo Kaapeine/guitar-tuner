@@ -14,7 +14,8 @@
  * One full-duplex audio engine: a mono float input stream and a stereo float output stream at
  * the same sample rate, driven by the output stream's callback (oboe::FullDuplexStream reads
  * the input non-blockingly inside it). Everything that has to be sample-aligned with what's
- * playing (monitoring, song playback; recording next) happens in onBothStreamsReady.
+ * playing (monitoring, song playback, recording) happens in onBothStreamsReady. Without
+ * microphone access it runs with the output alone, and there are never any input frames.
  *
  * Threads: the public methods are called from Kotlin (any thread) and take mLock; the audio
  * callback never locks. They talk through atomics, plus the calibration hand-off below.
@@ -28,6 +29,8 @@ public:
         oboe::InputPreset inputPreset = oboe::InputPreset::VoiceRecognition;
         /** Output buffer size in bursts: lower is less latency, but more risk of glitches. */
         int32_t bufferBursts = 2;
+        /** Open the microphone too. False plays only: no monitoring, recording or calibration. */
+        bool input = true;
     };
 
     /** Snapshot for the UI. Latencies are from stream timestamps; −1 when unknown. */
@@ -46,7 +49,7 @@ public:
         int32_t inputPreset = 0;
     };
 
-    /** Opens and starts both streams; stops any that are running first. */
+    /** Opens and starts the streams; stops any that are running first. */
     oboe::Result startEngine(const Config &config);
     void stopEngine();
     bool isRunning();
@@ -109,6 +112,10 @@ public:
     /** Moves up to [max] recorded frames into [dst]; returns how many. */
     int32_t readRecorded(float *dst, int32_t max);
 
+    // FullDuplexStream needs an input stream in both of these, so they handle there being none.
+    oboe::Result start() override;
+    oboe::DataCallbackResult onAudioReady(oboe::AudioStream *stream, void *audioData, int32_t numFrames) override;
+
     oboe::DataCallbackResult onBothStreamsReady(
         const void *inputData, int numInputFrames, void *outputData, int numOutputFrames) override;
 
@@ -151,6 +158,8 @@ private:
     std::shared_ptr<oboe::AudioStream> mIn;
     std::shared_ptr<oboe::AudioStream> mOut;
     int32_t mOutChannels = 2;
+    /** Whether mIn is open. Set before the streams start, so the callback can read it. */
+    bool mHasInput = false;
 
     std::atomic<bool> mMonitor{false};
     std::atomic<float> mMonitorGain{1.f};
