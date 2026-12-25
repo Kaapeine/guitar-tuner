@@ -194,6 +194,18 @@ class FilmActivity : ComponentActivity() {
         }
     }
 
+    /** Fades out, like the app's other screens, whichever way it's closed. */
+    override fun finish() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+        super.finish()
+        if (Build.VERSION.SDK_INT < 34) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+    }
+
     private fun goHome() {
         // Opened from adb, there may be no home screen underneath.
         if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java))

@@ -1,6 +1,7 @@
 package com.vathsa.tuner
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -14,6 +15,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -46,6 +50,9 @@ import com.vathsa.tuner.ui.TuningEditorScreen
 import com.vathsa.tuner.ui.rememberMetronomeClock
 import com.vathsa.tuner.ui.rememberPendulumState
 import kotlinx.coroutines.launch
+
+/** The fade from one screen to the next. */
+private const val FADE_MS = 250
 
 internal enum class Screen { Home, Tuner, Metronome, Practice, Settings, EditTuning }
 
@@ -137,173 +144,183 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                when (screen) {
-                    Screen.Home -> HomeScreen(
-                        fromSplash = fromSplash,
-                        onArrived = { fromSplash = false },
-                        onTuner = { screen = Screen.Tuner },
-                        onMetronome = { screen = Screen.Metronome },
-                        onPractice = { screen = Screen.Practice },
-                        onFilm = if (BuildConfig.DEBUG) {
-                            // By name: the screen only exists in debug builds (src/debug).
-                            { startActivity(Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity")) }
-                        } else {
-                            null
-                        },
-                        onSettings = { screen = Screen.Settings },
-                    )
-                    Screen.Tuner -> Box(Modifier.fillMaxSize()) {
-                        // Collected only while the tuner shows: elsewhere (and in the background)
-                        // the mic is released after the 2 s grace period.
-                        val state by vm.state.collectAsStateWithLifecycle()
-                        val tunings by vm.tunings.collectAsStateWithLifecycle()
-                        TunerScreen(
-                            state = state,
-                            tunings = tunings,
-                            onSelectTuning = vm::selectTuning,
-                            onTarget = vm::setTarget,
-                            onShowSettings = { panel = true },
-                            onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
-                            permanentlyDenied = permanentlyDenied,
-                            onOpenSettings = ::openAppSettings,
-                        )
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
-                    }
-                    Screen.Metronome -> Box(Modifier.fillMaxSize()) {
-                        val m = appSettings.metronome
-                        // The pendulum is Pro; without it the dial shows whatever was saved.
-                        val pendulumFace = m.face == MetronomeFace.Pendulum && appSettings.pro
-                        // The pendulum's first click lands where its swing ends.
-                        val startPendulum = {
-                            metronome.start(clock.prepareStart(pendulum.releasePhase(), m.bpm.toDouble()))
-                        }
-                        MetronomeScreen(
-                            prefs = m,
-                            playing = playing,
-                            clock = clock,
-                            onBpm = metronome::setBpm,
-                            onBeatsPerBar = metronome::setBeatsPerBar,
-                            onCycleAccent = metronome::cycleAccent,
-                            onTap = metronome::tap,
-                            onToggle = {
-                                when {
-                                    playing -> metronome.stop()
-                                    pendulumFace -> startPendulum()
-                                    else -> metronome.start(clock.prepareStart(0.0, m.bpm.toDouble()))
+                // While fading, the screen being left is still composed: it has to cope with its data changing.
+                Crossfade(screen, animationSpec = tween(FADE_MS), label = "screen") { shown ->
+                    when (shown) {
+                        Screen.Home -> HomeScreen(
+                            fromSplash = fromSplash,
+                            onArrived = { fromSplash = false },
+                            onTuner = { screen = Screen.Tuner },
+                            onMetronome = { screen = Screen.Metronome },
+                            onPractice = { screen = Screen.Practice },
+                            onFilm = if (BuildConfig.DEBUG) {
+                                // By name: the screen only exists in debug builds (src/debug).
+                                {
+                                    startActivity(
+                                        Intent().setClassName(this@MainActivity, "com.vathsa.tuner.film.FilmActivity"),
+                                        // An activity of its own, so Android does this fade.
+                                        ActivityOptions.makeCustomAnimation(this@MainActivity, android.R.anim.fade_in, android.R.anim.fade_out).toBundle(),
+                                    )
                                 }
+                            } else {
+                                null
                             },
-                            onUpdate = metronome::update,
-                            onShowSettings = { panel = true },
-                            pendulum = if (pendulumFace) pendulum else null,
-                            onRelease = startPendulum,
-                            onStop = metronome::stop,
-                            pro = appSettings.pro,
-                            onFace = { f -> metronome.update { it.copy(face = f) } },
+                            onSettings = { screen = Screen.Settings },
                         )
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
-                    }
-                    Screen.Practice -> Box(Modifier.fillMaxSize()) {
-                        // Releases the engine when switching away.
-                        DisposableEffect(Unit) { onDispose { practice.leave() } }
-                        val micGranted by vm.permission.collectAsStateWithLifecycle()
-                        val player by practice.player.collectAsStateWithLifecycle()
-                        // The engine runs while this screen shows (and comes back with the app).
-                        LifecycleResumeEffect(micGranted) {
-                            if (micGranted) practice.enter()
-                            onPauseOrDispose {}
-                        }
-                        val p = player
-                        if (p != null) {
-                            BackHandler(onBack = practice::close)
-                            val separating by StemService.state.collectAsStateWithLifecycle()
-                            val failure by StemService.failure.collectAsStateWithLifecycle()
-                            // Separating works without this; Android just hides its notification.
-                            val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                            PracticePlayerScreen(
-                                player = p,
-                                inputDb = practice.inputDb,
-                                diagnostics = if (BuildConfig.DEBUG) practice.diagnostics else null,
-                                onPreset = practice::setPreset,
-                                onBufferBursts = practice::setBufferBursts,
-                                separating = separating,
-                                separateError = failure?.takeIf { it.songId == p.song.id }?.message,
-                                onSeparate = { stems ->
-                                    practice.separate(stems)
-                                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                },
-                                onStopSeparating = practice::stopSeparating,
-                                onDiscardUnfinished = practice::discardUnfinished,
-                                onDeleteStems = practice::deleteStems,
-                                onPart = practice::setPart,
-                                onBack = practice::close,
-                                onTogglePlay = practice::togglePlay,
-                                onSeek = practice::seek,
-                                onSkip = practice::skip,
-                                onLoop = practice::setLoop,
-                                onToggleLoop = practice::toggleLoop,
-                                onClearLoop = practice::clearLoop,
-                                onTranspose = practice::setTranspose,
-                                onRecord = practice::toggleRecord,
-                                onDeleteTake = practice::deleteTake,
-                                onHearTake = practice::setHearTake,
-                                onTakeDb = practice::setTakeDb,
-                                onSongDb = practice::setSongDb,
-                                onMonitor = practice::setMonitor,
-                                onMonitorDb = practice::setMonitorDb,
-                                onMeasure = practice::measureLatency,
-                                onDismissMessage = practice::dismissMessage,
-                            )
-                        } else {
-                            val songs by practice.library.songs.collectAsStateWithLifecycle()
-                            val import by practice.import.collectAsStateWithLifecycle()
-                            val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                if (uri != null) practice.importSong(uri)
-                            }
-                            PracticeLibraryScreen(
-                                songs = songs,
-                                library = practice.library,
-                                import = import,
-                                micGranted = micGranted,
+                        Screen.Tuner -> Box(Modifier.fillMaxSize()) {
+                            // Collected only while the tuner shows: elsewhere (and in the background)
+                            // the mic is released after the 2 s grace period.
+                            val state by vm.state.collectAsStateWithLifecycle()
+                            val tunings by vm.tunings.collectAsStateWithLifecycle()
+                            TunerScreen(
+                                state = state,
+                                tunings = tunings,
+                                onSelectTuning = vm::selectTuning,
+                                onTarget = vm::setTarget,
+                                onShowSettings = { panel = true },
                                 onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
-                                onAdd = { pick.launch(arrayOf("audio/*")) },
-                                onCancelImport = practice::cancelImport,
-                                onDismissError = practice::dismissImportError,
-                                onOpen = practice::open,
-                                onDelete = practice::delete,
+                                permanentlyDenied = permanentlyDenied,
+                                onOpenSettings = ::openAppSettings,
                             )
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
                         }
-                    }
-                    Screen.Settings -> {
-                        SettingsScreen(
-                            settings = appSettings,
-                            onBack = goHome,
-                            onSetKeepScreenOn = vm::setKeepScreenOn,
-                            onSetPro = if (BuildConfig.DEBUG) vm::setPro else null,
-                        )
-                    }
-                    Screen.EditTuning -> {
-                        val settings by vm.settings.collectAsStateWithLifecycle()
-                        val original = settings.customTunings.firstOrNull { it.name == editing }
-                        TuningEditorScreen(
-                            original = original,
-                            takenNames = vm.takenNames(original),
-                            onBack = { screen = Screen.Tuner },
-                            onSave = { t ->
-                                vm.saveCustomTuning(original, t)
-                                screen = Screen.Tuner
-                            },
-                            onDelete = original?.let { o ->
-                                {
-                                    vm.deleteCustomTuning(o)
-                                    screen = Screen.Tuner
+                        Screen.Metronome -> Box(Modifier.fillMaxSize()) {
+                            val m = appSettings.metronome
+                            // The pendulum is Pro; without it the dial shows whatever was saved.
+                            val pendulumFace = m.face == MetronomeFace.Pendulum && appSettings.pro
+                            // The pendulum's first click lands where its swing ends.
+                            val startPendulum = {
+                                metronome.start(clock.prepareStart(pendulum.releasePhase(), m.bpm.toDouble()))
+                            }
+                            MetronomeScreen(
+                                prefs = m,
+                                playing = playing,
+                                clock = clock,
+                                onBpm = metronome::setBpm,
+                                onBeatsPerBar = metronome::setBeatsPerBar,
+                                onCycleAccent = metronome::cycleAccent,
+                                onTap = metronome::tap,
+                                onToggle = {
+                                    when {
+                                        playing -> metronome.stop()
+                                        pendulumFace -> startPendulum()
+                                        else -> metronome.start(clock.prepareStart(0.0, m.bpm.toDouble()))
+                                    }
+                                },
+                                onUpdate = metronome::update,
+                                onShowSettings = { panel = true },
+                                pendulum = if (pendulumFace) pendulum else null,
+                                onRelease = startPendulum,
+                                onStop = metronome::stop,
+                                pro = appSettings.pro,
+                                onFace = { f -> metronome.update { it.copy(face = f) } },
+                            )
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
+                        }
+                        Screen.Practice -> Box(Modifier.fillMaxSize()) {
+                            // Releases the engine when switching away.
+                            DisposableEffect(Unit) { onDispose { practice.leave() } }
+                            val micGranted by vm.permission.collectAsStateWithLifecycle()
+                            val player by practice.player.collectAsStateWithLifecycle()
+                            // The engine runs while this screen shows (and comes back with the app).
+                            LifecycleResumeEffect(micGranted) {
+                                if (micGranted) practice.enter()
+                                onPauseOrDispose {}
+                            }
+                            val p = player
+                            if (p != null) {
+                                BackHandler(onBack = practice::close)
+                                val separating by StemService.state.collectAsStateWithLifecycle()
+                                val failure by StemService.failure.collectAsStateWithLifecycle()
+                                // Separating works without this; Android just hides its notification.
+                                val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                                PracticePlayerScreen(
+                                    player = p,
+                                    inputDb = practice.inputDb,
+                                    diagnostics = if (BuildConfig.DEBUG) practice.diagnostics else null,
+                                    onPreset = practice::setPreset,
+                                    onBufferBursts = practice::setBufferBursts,
+                                    separating = separating,
+                                    separateError = failure?.takeIf { it.songId == p.song.id }?.message,
+                                    onSeparate = { stems ->
+                                        practice.separate(stems)
+                                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
+                                    onStopSeparating = practice::stopSeparating,
+                                    onDiscardUnfinished = practice::discardUnfinished,
+                                    onDeleteStems = practice::deleteStems,
+                                    onPart = practice::setPart,
+                                    onBack = practice::close,
+                                    onTogglePlay = practice::togglePlay,
+                                    onSeek = practice::seek,
+                                    onSkip = practice::skip,
+                                    onLoop = practice::setLoop,
+                                    onToggleLoop = practice::toggleLoop,
+                                    onClearLoop = practice::clearLoop,
+                                    onTranspose = practice::setTranspose,
+                                    onRecord = practice::toggleRecord,
+                                    onDeleteTake = practice::deleteTake,
+                                    onHearTake = practice::setHearTake,
+                                    onTakeDb = practice::setTakeDb,
+                                    onSongDb = practice::setSongDb,
+                                    onMonitor = practice::setMonitor,
+                                    onMonitorDb = practice::setMonitorDb,
+                                    onMeasure = practice::measureLatency,
+                                    onDismissMessage = practice::dismissMessage,
+                                )
+                            } else {
+                                val songs by practice.library.songs.collectAsStateWithLifecycle()
+                                val import by practice.import.collectAsStateWithLifecycle()
+                                val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                    if (uri != null) practice.importSong(uri)
                                 }
-                            },
-                        )
+                                PracticeLibraryScreen(
+                                    songs = songs,
+                                    library = practice.library,
+                                    import = import,
+                                    micGranted = micGranted,
+                                    onRequestPermission = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
+                                    onAdd = { pick.launch(arrayOf("audio/*")) },
+                                    onCancelImport = practice::cancelImport,
+                                    onDismissError = practice::dismissImportError,
+                                    onOpen = practice::open,
+                                    onDelete = practice::delete,
+                                )
+                                Box(Modifier.fillMaxSize().safeDrawingPadding()) { BackButton(goHome) }
+                            }
+                        }
+                        Screen.Settings -> {
+                            SettingsScreen(
+                                settings = appSettings,
+                                onBack = goHome,
+                                onSetKeepScreenOn = vm::setKeepScreenOn,
+                                onSetPro = if (BuildConfig.DEBUG) vm::setPro else null,
+                            )
+                        }
+                        Screen.EditTuning -> {
+                            val settings by vm.settings.collectAsStateWithLifecycle()
+                            // Not looked up again after saving or deleting, or it would turn into "new" as it fades.
+                            val original = remember(editing) { settings.customTunings.firstOrNull { it.name == editing } }
+                            TuningEditorScreen(
+                                original = original,
+                                takenNames = vm.takenNames(original),
+                                onBack = { screen = Screen.Tuner },
+                                onSave = { t ->
+                                    vm.saveCustomTuning(original, t)
+                                    screen = Screen.Tuner
+                                },
+                                onDelete = original?.let { o ->
+                                    {
+                                        vm.deleteCustomTuning(o)
+                                        screen = Screen.Tuner
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
                 if (panel && screen == Screen.Tuner) {
